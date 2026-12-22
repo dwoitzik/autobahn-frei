@@ -50,6 +50,7 @@ class DriveService : Service(), LocationListener {
     private var loaded = 0
     private var visible = 0
     private var lastGood = -10_000L
+    private var lastMoved = SystemClock.elapsedRealtime()
     private var data: RoadData? = null
     private val sites = RoadworksClient()
 
@@ -68,12 +69,23 @@ class DriveService : Service(), LocationListener {
             stopSelf()
             return START_NOT_STICKY
         }
-        val channel = NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        if (intent?.action == MUTE) {
+            if (running) handler.post { muted = !muted; show(shown, true) } else stopSelf()
+            return START_NOT_STICKY
+        }
+        // Normal importance keeps it out of the collapsed silent section; it still makes no sound.
+        val channel = NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_DEFAULT)
+        channel.setSound(null, null)
+        channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        getSystemService(NotificationManager::class.java).run {
+            createNotificationChannel(channel)
+            deleteNotificationChannel("drive")
+        }
         val note = notification(getString(R.string.waiting_gps))
         startForeground(NOTE, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         if (!running) {
             running = true
+            muted = false
             handler.post(::begin)
         }
         return START_NOT_STICKY
@@ -120,7 +132,7 @@ class DriveService : Service(), LocationListener {
         engine = Engine(roads) { a ->
             Log.i(TAG, "say: ${a.text}")
             log?.write(DriveLog.line(System.currentTimeMillis(), a) + "\n")
-            speaker.say(a.text)
+            if (!muted) speaker.say(a.text)
         }
         Log.i(TAG, "using road data ${roads.version}")
     }
@@ -129,7 +141,12 @@ class DriveService : Service(), LocationListener {
         // New data arrived during the drive: switch as soon as the car is not on an Autobahn.
         if (loaded != RoadStore.stored && engine?.chain == null) useStoredData()
         engine?.tick(System.currentTimeMillis())
-        if (SystemClock.elapsedRealtime() - lastGood > 10_000) waiting()
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastGood > 10_000) waiting()
+        if (now - lastMoved > IDLE_MS) {
+            Log.i(TAG, "stopped after an hour without driving")
+            return stopSelf()
+        }
         log?.flush()
         handler.postDelayed(::tick, 1000)
     }
@@ -145,6 +162,7 @@ class DriveService : Service(), LocationListener {
         e.update(fix)
         if (fix.accuracy > Matcher.MAX_ACCURACY) return
         lastGood = SystemClock.elapsedRealtime()
+        if (fix.speed > 5) lastMoved = lastGood
         val c = e.chain
         if (c != null) data?.let { d ->
             sites.refresh(d, c.ref, { handler.post(it) }) { found ->
@@ -169,8 +187,8 @@ class DriveService : Service(), LocationListener {
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
-    private fun show(text: String) {
-        if (text == shown) return
+    private fun show(text: String, force: Boolean = false) {
+        if (text == shown && !force) return
         shown = text
         status = text
         getSystemService(NotificationManager::class.java).notify(NOTE, notification(text))
@@ -178,14 +196,20 @@ class DriveService : Service(), LocationListener {
 
     private fun notification(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val mute = PendingIntent.getService(this, 3, Intent(this, DriveService::class.java).setAction(MUTE), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, DriveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_drive)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(text)
+            .setContentTitle(text)
+            .setContentText(getString(if (muted) R.string.is_muted else R.string.is_on))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_NAVIGATION)
+            .addAction(Notification.Action.Builder(null, getString(if (muted) R.string.unmute else R.string.mute), mute).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.quit), stop).build())
+            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
     }
 
@@ -209,13 +233,17 @@ class DriveService : Service(), LocationListener {
     }
 
     companion object {
-        private const val CHANNEL = "drive"
+        private const val CHANNEL = "running"
         private const val NOTE = 1
+        private const val IDLE_MS = 60 * 60_000L
         const val STOP = "stop"
+        const val MUTE = "mute"
+        @Volatile var muted = false; private set
         @Volatile var running = false; private set
         @Volatile var status: String? = null; private set
 
         fun start(c: Context) = c.startForegroundService(Intent(c, DriveService::class.java))
+        fun mute(c: Context) = c.startService(Intent(c, DriveService::class.java).setAction(MUTE))
         fun stop(c: Context) = c.stopService(Intent(c, DriveService::class.java))
     }
 }

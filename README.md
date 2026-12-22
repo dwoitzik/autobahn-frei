@@ -17,6 +17,7 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 - Ansage am Anfang eines freien Abschnitts ab 3 km und 2 km vor dem Ende
 - Limits mit Uhrzeit, zum Beispiel 130 von 6 bis 20 Uhr: es zählt die Zeit, zu der du dort ankommst
 - Baustellen live von der Autobahn GmbH
+- Läuft los, sobald du sie öffnest, oder ganz von selbst, wenn sich das Handy per Bluetooth mit deinem Auto verbindet, und endet beim Trennen
 - Neue Kartendaten holt sie sich beim Start selbst, rund 2 MB und nur bei Änderungen
 
 ## Was du wissen musst
@@ -35,7 +36,8 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 1. Auf dem Handy die [neueste Version](https://github.com/dwoitzik/autobahn-frei/releases/latest) öffnen und die Datei `autobahn-frei.apk` laden.
 2. Datei öffnen und die Installation aus dieser Quelle erlauben.
 3. App öffnen, „Ansage testen“ drücken. Kommt nichts, in den Android-Einstellungen eine deutsche Sprachausgabe installieren.
-4. „Start“ drücken und den genauen Standort erlauben.
+4. Den genauen Standort erlauben. Die App läuft dann bei jedem Öffnen sofort los.
+5. Optional „Mit dem Auto starten“ drücken, dein Auto wählen und beim Standort „Immer zulassen“ einstellen.
 
 ## Datenschutz
 
