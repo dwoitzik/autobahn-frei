@@ -77,6 +77,7 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     private var promise: Chain? = null
     private var run = Section(0, 0, Kind.FREE, 0)
     private var warned = false
+    private var toldAt = 0L
     private var seen = 0L
     private var left = 0.0
     private var next: Section? = null
@@ -105,8 +106,10 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         exitAt = matcher.metre + (metres ?: 0)
     }
 
-    fun update(fix: Fix) {
+    /** [route] may call [setExit]: the position is known by then, but nothing was said about it yet. */
+    fun update(fix: Fix, route: () -> Unit = {}) {
         if (!matcher.update(fix)) return
+        route()
         val chain = matcher.chain ?: return
         if (promise !== chain || fix.time - seen > FORGET_MS) forget()
         seen = fix.time
@@ -136,7 +139,8 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
             exit = off < now.end - if (before) 0 else EXIT_SLACK // the navigation rounds to kilometres
             left = minOf(now.end.toDouble(), off) - at
             // A route that was set, changed or left during the stretch changes the promise.
-            if (promise != null && before != exit) forget()
+            val rerouted = promise != null && before != exit
+            if (rerouted) forget()
             next = all.getOrNull(i + 1)
             if (promise == null) {
                 // At the start the whole stretch counts, when joining later only what is left.
@@ -144,7 +148,10 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
                 if (gps && length >= MIN_FREE) {
                     promise = chain
                     run = now
-                    say(Announcement.Free(Announcement.step(((left + 200) / 1000).toInt().coerceAtLeast(MIN_FREE / 1000))))
+                    // The navigation often finds the exit just after the car has joined: then only the tile changes.
+                    if (!rerouted || time - toldAt > REROUTE_MS)
+                        say(Announcement.Free(Announcement.step(((left + 200) / 1000).toInt().coerceAtLeast(MIN_FREE / 1000))))
+                    toldAt = time
                 }
             } else {
                 run = now
@@ -184,6 +191,7 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     companion object {
         const val MIN_FREE = 3000
         const val WARN = 2000
+        private const val REROUTE_MS = 30_000L
         private const val NOISE = 100
         private const val START_ZONE = 250
         private const val PASSED = 500

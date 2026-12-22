@@ -69,6 +69,28 @@ class EngineTest {
         if (d < 0) null else if (d >= 950) "${Math.round(d / 1000)} km · Bei Ausfahrt 44-Soltau-Ost auf B71 fahren" else "${(d / 50).toInt() * 50} m · Bei Ausfahrt 44-Soltau-Ost auf B71 fahren"
     }
 
+    /** Joining with a running navigation must not first announce the whole stretch. */
+    @Test fun routeIsKnownBeforeTheFirstWord() {
+        val c = chain(limit(2000, 100), free(14000), limit(3000, 120))
+        val said = ArrayList<String>()
+        val e = Engine(RoadData(1, listOf(c), emptyList())) { said += it.text }
+        Sim.drive(c.path(4000.0, 10_000.0), 144.0).forEach { f -> e.update(f) { if (e.chain != null) e.setExit((11_000 - e.metre).toInt()) } }
+        assertEquals(listOf("Frei für 6 Kilometer", "Gleich Abfahrt"), said)
+    }
+
+    @Test fun routeFoundJustAfterJoiningOnlyChangesTheTile() {
+        val c = chain(limit(2000, 100), free(14000), limit(3000, 120))
+        val said = ArrayList<String>()
+        val e = Engine(RoadData(1, listOf(c), emptyList())) { said += it.text }
+        val tiles = ArrayList<String?>()
+        Sim.drive(c.path(4000.0, 10_000.0), 144.0).forEach { f ->
+            e.update(f) { if (e.metre > 4600) e.setExit((11_000 - e.metre).toInt()) }
+            if (tiles.lastOrNull() != e.tile()?.text) tiles += e.tile()?.text
+        }
+        assertEquals(listOf("Frei für 11 Kilometer", "Gleich Abfahrt"), said)
+        assertTrue("6 km frei, dann Abfahrt" in tiles, tiles.toString())
+    }
+
     @Test fun routeEndsThePromiseAtTheExit() = assertEquals(
         listOf("Frei für 7 Kilometer | 7 km frei, dann Abfahrt", "Gleich Abfahrt | 2 km frei, dann Abfahrt"),
         withRoute(chain(limit(2000, 100), free(18000), limit(3000, 120))) { if (it < 10_000) exitAt(10_000)(it) else "5 km · Bei Ausfahrt 50 auf B3 fahren" }.take(2),

@@ -50,7 +50,7 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 4. Den genauen Standort erlauben. Die App läuft dann bei jedem Öffnen sofort los.
 5. Optional „Mit dem Auto starten“ drücken, dein Auto wählen und beim Standort „Immer zulassen“ einstellen.
 6. Für Android Auto: in dessen Einstellungen zehnmal auf die Version tippen, dann unter „Entwicklereinstellungen“ die Option „Unbekannte Quellen“ einschalten. Sonst zeigt Android Auto nur Apps aus dem Play Store.
-7. Wer beim Fahren „Bitte nicht stören“ nutzt, drückt in der App „Auch bei "Bitte nicht stören" anzeigen“ und erlaubt es dort.
+7. Wer beim Fahren „Bitte nicht stören“ nutzt, drückt in der App „Auch bei "Bitte nicht stören" anzeigen“ und erlaubt es dort. Ohne das bleibt die Kachel weg, solange „Bitte nicht stören“ an ist. Wer Schritt 8 macht, braucht es nicht.
 
 8. Optional „Route aus Google Maps beachten“ und „Warnungen von Blitzer.de übernehmen“ drücken und den Zugriff auf Benachrichtigungen erlauben. In Blitzer.de Plus muss „Benachrichtigungen für Warnungen“ an sein. Sperrt Android den Zugriff, erst in den App-Infos oben rechts „Eingeschränkte Einstellungen zulassen“ wählen.
 

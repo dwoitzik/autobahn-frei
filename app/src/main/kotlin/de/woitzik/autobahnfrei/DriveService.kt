@@ -214,8 +214,7 @@ class DriveService : Service(), LocationListener {
             if (l.hasBearing() && l.bearing != 0f) l.bearing.toDouble() else null, if (l.hasAccuracy()) l.accuracy.toDouble() else 20.0,
         )
         log?.write(DriveLog.line(fix) + "\n")
-        e.update(fix)
-        followRoute(e)
+        e.update(fix) { followRoute(e) }
         if (fix.accuracy > Matcher.MAX_ACCURACY) return
         lastGood = SystemClock.elapsedRealtime()
         if (fix.speed > 5) lastMoved = lastGood

@@ -138,6 +138,7 @@ object CarMessage {
         }
         val age = now - shownAt
         if (tile == shown && age < (if (tile.key == RAINBOW) FRAME_MS else RENEW_MS)) return
+        if (!opened && blocked(c)) return // the banner would be lost, and with it every tile of this connection
         main.removeCallbacksAndMessages(ID)
         shown = tile
         shownAt = now
@@ -147,6 +148,10 @@ object CarMessage {
         opened = true
         // The tile appears with the first silent message after the banner.
         main.postDelayed({ synchronized(this) { shownAt = 0; draw(c) } }, BANNER_MS)
+    }
+
+    private fun blocked(c: Context) = manager(c).run {
+        !isNotificationPolicyAccessGranted && currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL
     }
 
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
