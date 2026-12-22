@@ -88,7 +88,22 @@ class RoadData(val version: Int, val chains: List<Chain>, val others: List<Line>
         return best.values.toList()
     }
 
+    /** No road of the file is nearer than this many metres. Counts only up to [FAR]. */
+    fun away(lat: Double, lon: Double): Double {
+        val y = cell(lat)
+        val x = cell(lon)
+        val width = CELL * Geo.M_PER_DEG * Geo.lonScale(lat)
+        var r = 0
+        while ((r - 1) * width < FAR) {
+            for (dy in -r..r) for (dx in if (dy == -r || dy == r) -r..r step 1 else -r..r step 2 * r)
+                if (key(y + dy, x + dx) in cells) return ((r - 1) * width).coerceAtLeast(0.0)
+            r++
+        }
+        return FAR
+    }
+
     companion object {
+        const val FAR = 7000.0
         private const val CELL = 0.01
         private const val PAD = 0.0008 // about 90 m, must exceed the search radius
         private fun cell(v: Double) = floor(v / CELL).toInt()
@@ -96,9 +111,7 @@ class RoadData(val version: Int, val chains: List<Chain>, val others: List<Line>
 
         /** Reads the file written by tools/build.py. Throws [IOException] when it is damaged. */
         fun read(input: InputStream): RoadData = DataInputStream(GZIPInputStream(input, 1 shl 16).buffered(1 shl 16)).use { d ->
-            val magic = ByteArray(4).also(d::readFully)
-            if (String(magic, Charsets.US_ASCII) != "ABF2") throw IOException("not a road file")
-            val version = d.readInt()
+            val version = d.version()
             val chains = List(d.count(100_000)) {
                 val ref = d.readUTF()
                 val direction = d.readUTF()
@@ -121,6 +134,15 @@ class RoadData(val version: Int, val chains: List<Chain>, val others: List<Line>
                 Line(lat, lon, IntArray(n))
             }
             RoadData(version, chains, others)
+        }
+
+        /** Reads only the first bytes. */
+        fun version(input: InputStream): Int = DataInputStream(GZIPInputStream(input)).use { it.version() }
+
+        private fun DataInputStream.version(): Int {
+            val magic = ByteArray(4).also(::readFully)
+            if (String(magic, Charsets.US_ASCII) != "ABF2") throw IOException("not a road file")
+            return readInt()
         }
 
         private fun DataInputStream.count(max: Int): Int =

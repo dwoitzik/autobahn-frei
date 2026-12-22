@@ -11,10 +11,19 @@ import de.woitzik.autobahnfrei.core.Camera
 /**
  * Reads the next instruction from the notification of Google Maps and, if switched on, passes warnings of Blitzer.de
  * on to the car screen. Android can only allow access to all notifications; everything from other apps is dropped
- * here unread, and nothing is stored or logged.
+ * here unread. Only the diagnosis log, when switched on, stores instructions of Google Maps, see [Recorder].
  */
 class Navigation : NotificationListenerService() {
-    override fun onListenerConnected() = activeNotifications.orEmpty().forEach(::read)
+    /** Only during a drive: otherwise Android would wake this app for every notification of the phone. */
+    override fun onListenerConnected() {
+        current = this
+        if (DriveService.running) return activeNotifications.orEmpty().forEach(::read)
+        // After a restart Android connects even a listener it has marked as unbound, and then ignores requestUnbind():
+        // this object would stay connected but deaf, also during the next drive. So clear the mark first.
+        requestRebind(ComponentName(this, Navigation::class.java))
+        requestUnbind()
+    }
+
     override fun onNotificationPosted(n: StatusBarNotification) = read(n)
 
     override fun onNotificationRemoved(n: StatusBarNotification) {
@@ -23,6 +32,7 @@ class Navigation : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        current = null
         title = null
     }
 
@@ -44,6 +54,13 @@ class Navigation : NotificationListenerService() {
         private const val MAPS = "com.google.android.apps.maps"
         const val BLITZER = "de.blitzer.plus"
         private var source: String? = null
+        private var current: Navigation? = null
+
+        fun listen(c: Context, on: Boolean) {
+            if (!allowed(c)) return
+            if (on) requestRebind(ComponentName(c, Navigation::class.java))
+            else try { current?.requestUnbind() } catch (e: RuntimeException) { android.util.Log.w(TAG, "listener: $e") }
+        }
 
         /** The current instruction with its distance, null without a route. */
         @Volatile var title: String? = null; private set

@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var dnd: Button
     private lateinit var navigation: Button
     private lateinit var cameras: Button
+    private lateinit var diagnosis: Button
+    private lateinit var share: Button
     private var asked = false
     private var speaker: Speaker? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -60,7 +62,8 @@ class MainActivity : Activity() {
         dnd = button(R.string.dnd) { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
         navigation = button(R.string.navigation_on, ::allowNavigation)
         cameras = button(R.string.cameras_on, ::allowCameras)
-        button(R.string.share, ::share)
+        diagnosis = button(R.string.diagnosis_on, ::pickDiagnosis)
+        share = button(R.string.share, ::share)
         text(14f).setText(R.string.hint)
         data = text(12f)
         if (Build.VERSION.SDK_INT >= 30) box.setOnApplyWindowInsetsListener { v, i ->
@@ -73,7 +76,7 @@ class MainActivity : Activity() {
     }
 
     private fun showVersion() {
-        val version = RoadStore.load(this).version
+        val version = RoadStore.version(this)
         runOnUiThread { data.text = getString(R.string.data, "%02d.%02d.%d".format(version % 100, version / 100 % 100, version / 10000)) }
     }
 
@@ -213,6 +216,19 @@ class MainActivity : Activity() {
         car.text = Car.name(this)?.let { getString(R.string.car_is, it) } ?: getString(R.string.car)
     }
 
+    private fun showDiagnosis() {
+        diagnosis.setText(if (Recorder.enabled(this)) R.string.diagnosis_off else R.string.diagnosis_on)
+        share.visibility = if (Recorder.files(this).isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun pickDiagnosis() {
+        val on = Recorder.enabled(this)
+        AlertDialog.Builder(this).setTitle(R.string.diagnosis).setMessage(R.string.diagnosis_why)
+            .setPositiveButton(if (on) R.string.turn_off else R.string.turn_on) { _, _ -> Recorder.enable(this, !on); showDiagnosis() }
+            .setNeutralButton(R.string.diagnosis_delete) { _, _ -> Recorder.delete(this); showDiagnosis() }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun share() {
         val f = LogProvider.latest(this) ?: return Toast.makeText(this, R.string.no_drive, Toast.LENGTH_LONG).show()
         val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, LogProvider.uri(f))
@@ -235,6 +251,7 @@ class MainActivity : Activity() {
         navigation.setText(if (Navigation.allowed(this)) R.string.navigation_off else R.string.navigation_on)
         dnd.visibility = if (getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted) View.GONE else View.VISIBLE
         showCar()
+        showDiagnosis()
         refresh()
     }
 

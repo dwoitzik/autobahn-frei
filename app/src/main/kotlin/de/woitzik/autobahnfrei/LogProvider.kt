@@ -32,7 +32,7 @@ class LogProvider : ContentProvider() {
     override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
 
     companion object {
-        fun dir(c: Context) = File(c.filesDir, "drives").apply { mkdirs() }
+        fun dir(c: Context) = File(c.getExternalFilesDir(null) ?: c.cacheDir, "drives").apply { mkdirs() }
         fun latest(c: Context): File? = dir(c).listFiles()?.maxByOrNull { it.name }
         fun uri(f: File): Uri = Uri.parse("content://de.woitzik.autobahnfrei.logs/${f.name}")
     }

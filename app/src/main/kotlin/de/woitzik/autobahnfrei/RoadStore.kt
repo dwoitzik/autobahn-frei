@@ -17,16 +17,23 @@ object RoadStore {
     private fun file(c: Context) = File(c.filesDir, "roads.bin")
 
     fun load(c: Context): RoadData {
-        val bundled = c.assets.open("roads.bin").use(RoadData::read)
         val f = file(c)
-        if (!f.exists()) return bundled
-        return try {
-            f.inputStream().use(RoadData::read).takeIf { it.version > bundled.version } ?: bundled.also { f.delete() }
+        try {
+            if (f.exists() && version(c) != bundled(c)) return f.inputStream().use(RoadData::read)
         } catch (e: IOException) {
             Log.w(TAG, "downloaded data unusable", e)
-            f.delete()
-            bundled
         }
+        f.delete()
+        return c.assets.open("roads.bin").use(RoadData::read)
+    }
+
+    private fun bundled(c: Context) = c.assets.open("roads.bin").use(RoadData::version)
+
+    /** The version [load] would use, without reading everything. */
+    fun version(c: Context): Int = try {
+        maxOf(bundled(c), file(c).takeIf { it.exists() }?.inputStream()?.use(RoadData::version) ?: 0)
+    } catch (e: IOException) {
+        bundled(c)
     }
 
     /** Set when newer data was stored; a running drive then switches over. */

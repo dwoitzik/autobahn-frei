@@ -27,6 +27,7 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 - Schließt sich selbst, wenn Android Auto oder das Bluetooth deines Autos getrennt wird
 - Widget für den Startbildschirm und Benachrichtigung zum Umschalten und Beenden
 - Stimme wählbar: die des Handys oder drei mitgelieferte
+- Sparsam: weit weg von jeder Autobahn fragt sie den Standort nur alle 10 bis 60 Sekunden ab
 - Neue Kartendaten holt sie sich beim Start selbst, rund 2 MB und nur bei Änderungen
 
 ## Was du wissen musst
@@ -60,7 +61,7 @@ Die mitgelieferten Stimmen sind künstlich und mit [Qwen3-TTS](https://github.co
 
 ## Datenschutz
 
-Dein Standort verlässt das Handy nicht. Die App fragt nur zwei Dinge aus dem Netz ab: bei GitHub, ob es neue Kartendaten gibt, und bei der Autobahn GmbH die Baustellen der Autobahn, auf der du gerade bist (zum Beispiel „A7“). Jede Fahrt wird nur auf dem Handy aufgezeichnet, bis du sie selbst teilst. Der Zugriff auf Benachrichtigungen ist freiwillig: Android erlaubt ihn nur für alle Apps auf einmal, ausgewertet werden aber nur Google Maps und Blitzer.de Plus, gespeichert wird davon nichts.
+Dein Standort verlässt das Handy nicht. Die App fragt nur zwei Dinge aus dem Netz ab: bei GitHub, ob es neue Kartendaten gibt, und bei der Autobahn GmbH die Baustellen der Autobahn, auf der du gerade bist (zum Beispiel „A7“). Aufgezeichnet wird nichts, außer du schaltest „Diagnose“ ein. Dann speichert die App jede Fahrt auf dem Handy, bis du sie selbst teilst oder löschst. Der Zugriff auf Benachrichtigungen ist freiwillig: Android erlaubt ihn nur für alle Apps auf einmal, ausgewertet werden aber nur Google Maps und Blitzer.de Plus, gespeichert wird davon nur mit Diagnose etwas, und zwar die Anweisungen von Google Maps auf der Autobahn.
 
 ## Limit falsch?
 
@@ -103,7 +104,7 @@ cp roads.bin.gz app/src/main/assets/roads.bin
 
 ### Echte Fahrt als Test
 
-In der App „Letzte Fahrt teilen“ und die Datei nach `core/src/test/resources/drives/` legen. Die `A`-Zeilen sind die erwarteten Ansagen. War eine falsch, dort korrigieren: der Test schlägt fehl, bis die App es richtig macht. Vor dem Veröffentlichen Anfang und Ende der Fahrt herauskürzen.
+In der App „Diagnose“ einschalten, fahren, dann „Letzte Fahrt teilen“ (oder alle per USB: `adb pull /sdcard/Android/data/de.woitzik.autobahnfrei/files/drives`) und die Datei nach `core/src/test/resources/drives/` legen. Die `A`-Zeilen sind die erwarteten Ansagen. War eine falsch, dort korrigieren: der Test schlägt fehl, bis die App es richtig macht. Vor dem Veröffentlichen Anfang und Ende der Fahrt herauskürzen.
 
 ## Lizenz
 

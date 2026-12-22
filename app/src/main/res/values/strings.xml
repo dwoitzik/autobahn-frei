@@ -24,7 +24,7 @@
     <string name="navigation">Autobahn frei: Route aus Google Maps</string>
     <string name="navigation_on">Route aus Google Maps beachten</string>
     <string name="navigation_off">Route aus Google Maps: an</string>
-    <string name="navigation_why">Mit einer Route zählt die App nur bis zu deiner Abfahrt: \"8 km frei, dann Abfahrt\". Dafür liest sie die Navigations-Benachrichtigung von Google Maps.\n\nAndroid kann den Zugriff nur für alle Benachrichtigungen erlauben. Die App wertet nur Google Maps aus, speichert davon nichts und schickt nichts weiter.</string>
+    <string name="navigation_why">Mit einer Route zählt die App nur bis zu deiner Abfahrt: \"8 km frei, dann Abfahrt\". Dafür liest sie die Navigations-Benachrichtigung von Google Maps.\n\nAndroid kann den Zugriff nur für alle Benachrichtigungen erlauben. Die App wertet nur Google Maps aus, speichert davon nur bei eingeschalteter Diagnose etwas und schickt nichts weiter.</string>
     <string name="cameras_on">Warnungen von Blitzer.de übernehmen</string>
     <string name="cameras_off">Warnungen von Blitzer.de: an</string>
     <string name="cameras_yes">Einschalten</string>
@@ -45,6 +45,13 @@
     <string name="car_channel">Auto verbunden</string>
     <string name="tap_to_start">Auto verbunden. Tippen zum Starten.</string>
     <string name="next">Weiter</string>
+    <string name="diagnosis">Fahrten aufzeichnen</string>
+    <string name="diagnosis_on">Diagnose: aus</string>
+    <string name="diagnosis_off">Diagnose: an</string>
+    <string name="turn_on">Einschalten</string>
+    <string name="turn_off">Ausschalten</string>
+    <string name="diagnosis_delete">Alle löschen</string>
+    <string name="diagnosis_why">Speichert ab der nächsten Fahrt, wo du warst, was die App gesagt und angezeigt hat, die Anweisungen von Google Maps auf der Autobahn und den Stromverbrauch. So lassen sich Fehler finden.\n\nDie Daten bleiben auf dem Handy, bis du sie teilst oder per USB kopierst. Ab 200 MB werden die ältesten Fahrten gelöscht.</string>
     <string name="share">Letzte Fahrt teilen</string>
     <string name="no_drive">Noch keine Fahrt aufgezeichnet</string>
     <string name="channel">Fahrt läuft</string>

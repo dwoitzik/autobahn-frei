@@ -27,7 +27,6 @@ import android.os.SystemClock
 import android.util.Log
 import de.woitzik.autobahnfrei.core.Announcement
 import de.woitzik.autobahnfrei.core.Chain
-import de.woitzik.autobahnfrei.core.DriveLog
 import de.woitzik.autobahnfrei.core.Engine
 import de.woitzik.autobahnfrei.core.Fix
 import de.woitzik.autobahnfrei.core.Kind
@@ -35,11 +34,6 @@ import de.woitzik.autobahnfrei.core.Matcher
 import de.woitzik.autobahnfrei.core.RoadData
 import de.woitzik.autobahnfrei.core.Route
 import de.woitzik.autobahnfrei.core.Tile
-import java.io.File
-import java.io.Writer
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 const val TAG = "AutobahnFrei"
 
@@ -50,7 +44,10 @@ class DriveService : Service(), LocationListener {
     private lateinit var speaker: Speaker
     private lateinit var wake: PowerManager.WakeLock
     private var engine: Engine? = null
-    private var log: Writer? = null
+    private var log: Recorder? = null
+    private var interval = 0L // between two positions, in ms
+    private var searching = false
+    private var ending = "stopped by the user"
     private var shown = ""
     private var loaded = 0
     private var visible = 0
@@ -112,26 +109,47 @@ class DriveService : Service(), LocationListener {
         return START_NOT_STICKY
     }
 
-    @SuppressLint("MissingPermission", "WakelockTimeout") // checked in onStartCommand; released in onDestroy
     private fun begin() {
-        wake.acquire()
         show(getString(R.string.waiting_gps))
-        val file = File(LogProvider.dir(this), SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + ".csv")
-        log = file.bufferedWriter()
+        log = Recorder.open(this)
+        Navigation.listen(this, true)
         RoadStore.check(this)
         useStoredData()
+        locate(1000)
+        waiting()
+        handler.postDelayed(::tick, 1000)
+    }
+
+    /**
+     * Asks for a position every [ms]. Far from any Autobahn this is seldom, and the phone may sleep in between.
+     */
+    @SuppressLint("MissingPermission", "WakelockTimeout") // checked in onStartCommand; released in onDestroy
+    private fun locate(ms: Long) {
+        if (ms == interval) return
+        interval = ms
+        log?.note("interval", "$ms")
+        if (ms <= 1000) { if (!wake.isHeld) wake.acquire() } else if (wake.isHeld) wake.release()
         val manager = getSystemService(LocationManager::class.java)
         // The fused provider also uses Wi-Fi and motion sensors: it starts faster and bridges short gaps.
         val fused = Build.VERSION.SDK_INT >= 31 && manager.hasProvider(LocationManager.FUSED_PROVIDER)
         if (fused) {
-            val request = LocationRequest.Builder(1000).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+            val request = LocationRequest.Builder(ms).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
             manager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, request, { handler.post(it) }, this)
         } else {
-            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this, thread.looper)
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, ms, 0f, this, thread.looper)
         }
-        manager.registerGnssStatusCallback(satellites, handler)
-        waiting()
-        handler.postDelayed(::tick, 1000)
+    }
+
+    /** At 250 km/h the next position still comes before the Autobahn does. */
+    private fun pace(f: Fix, onChain: Boolean): Long {
+        val away = if (onChain) 0.0 else data?.away(f.lat, f.lon) ?: 0.0
+        val standing = !onChain && SystemClock.elapsedRealtime() - lastMoved > STANDING_MS
+        return when {
+            away >= 6200 -> 60_000
+            away >= 4100 -> 30_000
+            away >= 2700 || standing -> 10_000
+            else -> 1000
+        }
     }
 
     private val satellites = object : GnssStatus.Callback() {
@@ -141,9 +159,18 @@ class DriveService : Service(), LocationListener {
     }
 
     /** Shown until there is a usable position. */
-    private fun waiting() = show(
-        if (visible == 0) getString(R.string.no_satellites) else resources.getQuantityString(R.plurals.satellites, visible, visible),
-    )
+    @SuppressLint("MissingPermission") // checked in onStartCommand
+    private fun waiting() {
+        if (!searching) getSystemService(LocationManager::class.java).registerGnssStatusCallback(satellites, handler)
+        searching = true
+        show(if (visible == 0) getString(R.string.no_satellites) else resources.getQuantityString(R.plurals.satellites, visible, visible))
+    }
+
+    private fun found() {
+        if (searching) getSystemService(LocationManager::class.java).unregisterGnssStatusCallback(satellites)
+        searching = false
+        visible = 0
+    }
 
     private fun useStoredData() {
         loaded = RoadStore.stored
@@ -152,12 +179,13 @@ class DriveService : Service(), LocationListener {
         sites.reset()
         engine = Engine(roads) { a ->
             Log.i(TAG, "say: ${a.text}")
-            log?.write(DriveLog.line(System.currentTimeMillis(), a) + "\n")
+            log?.said(a)
             if (!Voices.silent(this) && a !is Announcement.Leaving) speaker.say(a.key, a.text)
             // Without a car screen the running notification already shows the distance.
             if (engine?.tile() == null && onScreen()) CarMessage.brief(this, Tile(a.text, a.key))
         }
         Log.i(TAG, "using road data ${roads.version}")
+        log?.note("data", "${roads.version}")
     }
 
     private fun tick() {
@@ -165,23 +193,30 @@ class DriveService : Service(), LocationListener {
         if (loaded != RoadStore.stored && engine?.chain == null) useStoredData()
         engine?.tick(System.currentTimeMillis())
         val now = SystemClock.elapsedRealtime()
-        if (now - lastGood > 10_000) waiting()
+        if (now - lastGood > 10_000 + 2 * interval) waiting()
         CarMessage.connected(this, onScreen())
         // Without a position the distance would stay as it was.
-        CarMessage.free(this, if (onScreen() && now - lastGood < BLIND_MS) engine?.tile() else null, fast)
+        val tile = if (onScreen() && now - lastGood < BLIND_MS) engine?.tile() else null
+        CarMessage.free(this, tile, fast)
+        log?.run {
+            note("screen", "${CarScreen.connected(this@DriveService)}")
+            note("tile", tile?.text)
+            tick()
+        }
         if (CarScreen.connected(this)) {
             lastScreen = now
             lastMoved = now // a closed road can take hours; the end of the drive is the disconnect
         } else if (lastScreen != 0L && now - lastScreen > SCREEN_GONE_MS) {
             Log.i(TAG, "stopped, Android Auto is disconnected")
+            ending = "car screen gone"
             return closeApp()
         }
         if (now - lastMoved > IDLE_MS) {
             Log.i(TAG, "stopped, no driving for a long time")
+            ending = "no driving"
             return closeApp()
         }
-        log?.flush()
-        handler.postDelayed(::tick, 1000)
+        handler.postDelayed(::tick, if (interval > 1000) SLOW_TICK_MS else 1000)
     }
 
     private fun onScreen() = Display.get(this) == Display.TILE && CarScreen.connected(this)
@@ -197,6 +232,8 @@ class DriveService : Service(), LocationListener {
         route = title
         routeChain = e.chain
         e.setExit(metres)
+        // Only on the Autobahn and only with the diagnosis on: shows texts of Google Maps this app does not understand.
+        if (e.chain != null) log?.note("route", "$metres $title")
     }
 
     /** Ends the drive and removes the app from the screen and the list of recent apps. */
@@ -213,20 +250,24 @@ class DriveService : Service(), LocationListener {
             // Some receivers report exactly 0 instead of "unknown"; the course then comes from the positions.
             if (l.hasBearing() && l.bearing != 0f) l.bearing.toDouble() else null, if (l.hasAccuracy()) l.accuracy.toDouble() else 20.0,
         )
-        log?.write(DriveLog.line(fix) + "\n")
+        log?.fix(fix)
         e.update(fix) { followRoute(e) }
         if (fix.accuracy > Matcher.MAX_ACCURACY) return
         lastGood = SystemClock.elapsedRealtime()
+        found()
         if (fix.speed > 5) lastMoved = lastGood
         val c = e.chain
         onAutobahn = c != null
+        locate(pace(fix, onAutobahn))
         if (c != null) data?.let { d ->
             sites.refresh(d, c.ref, { handler.post(it) }) { found ->
                 Log.i(TAG, "${c.ref}: ${found.size} active construction sites")
+                log?.note("sites", "${c.ref} ${found.size}")
                 engine?.setOverlays(found)
             }
         }
         val s = e.section()
+        if (c != null) log?.run { note("limit", "${c.ref} ${c.direction} ${s?.kind} ${s?.limit}") } else log?.note("limit", null)
         show(
             if (c == null || s == null) getString(R.string.off_road)
             else "${c.ref} ${c.direction}: " + when (s.kind) {
@@ -271,13 +312,15 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
-        getSystemService(LocationManager::class.java).run {
-            removeUpdates(this@DriveService)
-            unregisterGnssStatusCallback(satellites)
-        }
+        Navigation.listen(this, false)
         handler.removeCallbacksAndMessages(null)
         handler.post {
-            log?.close()
+            // On this thread, so that a position being handled right now cannot ask for more afterwards.
+            getSystemService(LocationManager::class.java).run {
+                removeUpdates(this@DriveService)
+                unregisterGnssStatusCallback(satellites)
+            }
+            log?.close(ending)
             log = null
             if (wake.isHeld) wake.release()
             // A status or announcement may have been posted while the service was stopping.
@@ -301,6 +344,8 @@ class DriveService : Service(), LocationListener {
         private const val IDLE_MS = 60 * 60_000L
         private const val FAST = 135 / 3.6f // just for fun: above this the "free" sign turns into a rainbow
         private const val ROUTE_GONE_MS = 30_000L
+        private const val STANDING_MS = 2 * 60_000L
+        private const val SLOW_TICK_MS = 5_000L
         private const val BLIND_MS = 120_000L
         private const val SCREEN_GONE_MS = 20_000L // a loose cable must not end the drive
         const val STOP = "stop"
