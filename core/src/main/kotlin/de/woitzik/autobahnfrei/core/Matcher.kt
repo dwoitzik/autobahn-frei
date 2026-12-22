@@ -89,7 +89,7 @@ class Matcher(private val data: RoadData) {
 
     companion object {
         const val MAX_GAP_S = 300.0
-        private const val MAX_ACCURACY = 50.0
+        const val MAX_ACCURACY = 50.0
         private const val MAX_SPEED = 100.0
         private const val RADIUS = 60.0
         private const val MAX_ANGLE = 35.0

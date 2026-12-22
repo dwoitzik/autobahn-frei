@@ -58,7 +58,8 @@ Einmal am Tag lädt GitHub Actions Autobahnen, Rampen und Schilder aus OpenStree
 |---|---|
 | `core/` | Kartendaten, Zuordnung zur Fahrbahn, Ansagen, Baustellen. Reines Kotlin, ohne Android testbar |
 | `app/` | Dienst mit GPS, Sprachausgabe, Fahrtenlog, Kartenupdate |
-| `tools/fetch.py` | lädt die Rohdaten aus OpenStreetMap |
+| `tools/fetch_geofabrik.sh` | lädt die Rohdaten täglich aus dem OpenStreetMap-Auszug von Geofabrik |
+| `tools/fetch.py` | dasselbe über Overpass, kleiner und ohne Zusatzprogramme |
 | `tools/build.py` | prüft die Limits, schreibt die Kartendatei und die lesbare Liste |
 
 Getestet wird mit verrauschtem GPS, Signalverlust, Ausfahrten und Autobahnkreuzen.

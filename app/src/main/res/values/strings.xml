@@ -8,6 +8,11 @@
     <string name="no_drive">Noch keine Fahrt aufgezeichnet</string>
     <string name="channel">Fahrt läuft</string>
     <string name="waiting_gps">Warte auf GPS</string>
+    <string name="no_satellites">Suche GPS: noch kein Satellit. Drinnen klappt es oft nicht.</string>
+    <plurals name="satellites">
+        <item quantity="one">Suche GPS: %d Satellit in Sicht</item>
+        <item quantity="other">Suche GPS: %d Satelliten in Sicht</item>
+    </plurals>
     <string name="off_road">Nicht auf der Autobahn</string>
     <string name="need_location">Ohne genauen Standort geht es nicht.</string>
     <string name="no_voice">Keine deutsche Sprachausgabe installiert</string>

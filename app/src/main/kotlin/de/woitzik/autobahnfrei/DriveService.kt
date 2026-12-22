@@ -11,19 +11,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import de.woitzik.autobahnfrei.core.DriveLog
 import de.woitzik.autobahnfrei.core.Engine
 import de.woitzik.autobahnfrei.core.Fix
 import de.woitzik.autobahnfrei.core.Kind
+import de.woitzik.autobahnfrei.core.Matcher
 import de.woitzik.autobahnfrei.core.RoadData
 import java.io.File
 import java.io.Writer
@@ -43,6 +48,8 @@ class DriveService : Service(), LocationListener {
     private var log: Writer? = null
     private var shown = ""
     private var loaded = 0
+    private var visible = 0
+    private var lastGood = -10_000L
     private var data: RoadData? = null
     private val sites = RoadworksClient()
 
@@ -80,10 +87,30 @@ class DriveService : Service(), LocationListener {
         log = file.bufferedWriter()
         RoadStore.check(this)
         useStoredData()
-        getSystemService(LocationManager::class.java)
-            .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this, thread.looper)
+        val manager = getSystemService(LocationManager::class.java)
+        // The fused provider also uses Wi-Fi and motion sensors: it starts faster and bridges short gaps.
+        val fused = Build.VERSION.SDK_INT >= 31 && manager.hasProvider(LocationManager.FUSED_PROVIDER)
+        if (fused) {
+            val request = LocationRequest.Builder(1000).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+            manager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, request, { handler.post(it) }, this)
+        } else {
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this, thread.looper)
+        }
+        manager.registerGnssStatusCallback(satellites, handler)
+        waiting()
         handler.postDelayed(::tick, 1000)
     }
+
+    private val satellites = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(s: GnssStatus) {
+            visible = (0 until s.satelliteCount).count { s.getCn0DbHz(it) > 0 }
+        }
+    }
+
+    /** Shown until there is a usable position. */
+    private fun waiting() = show(
+        if (visible == 0) getString(R.string.no_satellites) else resources.getQuantityString(R.plurals.satellites, visible, visible),
+    )
 
     private fun useStoredData() {
         loaded = RoadStore.stored
@@ -102,6 +129,7 @@ class DriveService : Service(), LocationListener {
         // New data arrived during the drive: switch as soon as the car is not on an Autobahn.
         if (loaded != RoadStore.stored && engine?.chain == null) useStoredData()
         engine?.tick(System.currentTimeMillis())
+        if (SystemClock.elapsedRealtime() - lastGood > 10_000) waiting()
         log?.flush()
         handler.postDelayed(::tick, 1000)
     }
@@ -115,6 +143,8 @@ class DriveService : Service(), LocationListener {
         )
         log?.write(DriveLog.line(fix) + "\n")
         e.update(fix)
+        if (fix.accuracy > Matcher.MAX_ACCURACY) return
+        lastGood = SystemClock.elapsedRealtime()
         val c = e.chain
         if (c != null) data?.let { d ->
             sites.refresh(d, c.ref, { handler.post(it) }) { found ->
@@ -135,7 +165,7 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onProviderEnabled(provider: String) = Unit
-    override fun onProviderDisabled(provider: String) = show(getString(R.string.waiting_gps))
+    override fun onProviderDisabled(provider: String) = Unit
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
@@ -160,7 +190,10 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
-        getSystemService(LocationManager::class.java).removeUpdates(this)
+        getSystemService(LocationManager::class.java).run {
+            removeUpdates(this@DriveService)
+            unregisterGnssStatusCallback(satellites)
+        }
         handler.removeCallbacksAndMessages(null)
         handler.post {
             log?.close()
