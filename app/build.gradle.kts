@@ -25,8 +25,8 @@ android {
         applicationId = "de.woitzik.autobahnfrei"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "1.0.0"
         // Address of roads.bin written by .github/workflows/data.yml. Empty: only the bundled data is used.
         buildConfigField("String", "DATA_URL", "\"${providers.gradleProperty("dataUrl").getOrElse("")}\"")
     }
@@ -35,6 +35,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    androidResources { noCompress += "ogg" }
     lint { abortOnError = true }
 }
 

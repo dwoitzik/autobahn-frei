@@ -29,9 +29,14 @@ class CarReceiver : BroadcastReceiver() {
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                 Log.i(TAG, "car disconnected")
-                DriveService.stop(context)
+                context.getSystemService(NotificationManager::class.java).cancel(REMINDER)
+                if (DriveService.running) DriveService.close(context)
             }
         }
+    }
+
+    private companion object {
+        const val REMINDER = 2
     }
 
     private fun remind(c: Context) {
@@ -39,7 +44,7 @@ class CarReceiver : BroadcastReceiver() {
         manager.createNotificationChannel(NotificationChannel("car", c.getString(R.string.car_channel), NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(c, 2, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         manager.notify(
-            2,
+            REMINDER,
             Notification.Builder(c, "car").setSmallIcon(R.drawable.ic_drive).setContentTitle(c.getString(R.string.app_name))
                 .setContentText(c.getString(R.string.tap_to_start)).setContentIntent(open).setAutoCancel(true).build(),
         )

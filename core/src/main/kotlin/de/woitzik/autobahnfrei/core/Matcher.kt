@@ -34,7 +34,11 @@ class Matcher(private val data: RoadData) {
         }
         outliers = 0
         last = fix
-        val course = courseOf(fix) ?: return true
+        val course = courseOf(fix)
+        if (course == null) {
+            creep(fix)
+            return true
+        }
         val hits = data.near(fix.lat, fix.lon, course, RADIUS, MAX_ANGLE).associateBy { it.line }
         history.addLast(hits)
         if (history.size > LOCK_WINDOW) history.removeFirst()
@@ -53,6 +57,18 @@ class Matcher(private val data: RoadData) {
         }
         if (chain == null) lock(fix, hits)
         return true
+    }
+
+    /** Standing or crawling there is no course, but the position may be new, for example after a gap in a traffic jam. */
+    private fun creep(fix: Fix) {
+        val current = chain ?: return
+        val hit = data.near(fix.lat, fix.lon, 0.0, RADIUS, 181.0).filter { it.line === current }.minByOrNull { it.distance }
+        if (hit != null) metre = hit.metre
+        misses = if (hit == null) misses + 1 else 0
+        if (misses >= MAX_MISSES) {
+            chain = null
+            misses = 0
+        }
     }
 
     private fun lock(fix: Fix, hits: Map<Line, Hit>) {

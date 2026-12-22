@@ -33,6 +33,80 @@ class EngineTest {
         assertEquals(14000.0, said[1].metre, 45.0)
     }
 
+    @Test fun tileCountsDown() {
+        val c = chain(limit(2000, 100), free(5000), limit(3000, 120))
+        val data = RoadData(1, listOf(c), emptyList())
+        val seen = ArrayList<Tile?>()
+        val e = Engine(data) {}
+        Sim.drive(c.path(0.0, c.length - 1.0), 144.0).forEach { e.update(it); if (seen.isEmpty() || seen.last() != e.tile()) seen += e.tile() }
+        assertEquals(
+            listOf(
+                null, "5 km Autobahn frei", "4 km Autobahn frei", "3 km Autobahn frei", "2 km Autobahn frei",
+                "Noch 2 km frei, dann 120", "Noch 1 km frei, dann 120", "Gleich 120", null,
+            ),
+            seen.map { it?.text },
+        )
+        assertEquals(listOf("free_5", "soon_120"), listOf(seen[1]!!.key, seen[5]!!.key))
+    }
+
+    /** Like the app: a new distance counts when the navigation shows another text. [route] gives it for a position. */
+    private fun withRoute(c: Chain, route: (Double) -> String?): List<String> {
+        val said = ArrayList<String>()
+        lateinit var e: Engine
+        e = Engine(RoadData(1, listOf(c), emptyList())) { said += "${it.text} | ${e.tile()?.text}" }
+        var shown: String? = null
+        Sim.drive(c.path(0.0, c.length - 1.0), 144.0).forEach {
+            e.update(it)
+            val title = route(e.metre)
+            if (e.chain != null && title != shown) { shown = title; e.setExit(title?.let { t -> Route.leavesIn(t, "A 7") }) }
+        }
+        return said
+    }
+
+    /** Rounded like the navigation, so the exit is placed up to half a kilometre too early, never too late. */
+    private fun exitAt(metre: Int) = { at: Double ->
+        val d = metre - at
+        if (d < 0) null else if (d >= 950) "${Math.round(d / 1000)} km · Bei Ausfahrt 44-Soltau-Ost auf B71 fahren" else "${(d / 50).toInt() * 50} m · Bei Ausfahrt 44-Soltau-Ost auf B71 fahren"
+    }
+
+    @Test fun routeEndsThePromiseAtTheExit() = assertEquals(
+        listOf("Frei für 7 Kilometer | 7 km frei, dann Abfahrt", "Gleich Abfahrt | 2 km frei, dann Abfahrt"),
+        withRoute(chain(limit(2000, 100), free(18000), limit(3000, 120))) { if (it < 10_000) exitAt(10_000)(it) else "5 km · Bei Ausfahrt 50 auf B3 fahren" }.take(2),
+    )
+
+    @Test fun missedExitAnnouncesTheRest() = assertEquals(
+        listOf("Frei für 7 Kilometer", "Gleich Abfahrt", "Frei für 10 Kilometer", "Gleich 120"),
+        withRoute(chain(limit(2000, 100), free(18000), limit(3000, 120)), exitAt(10_000)).map { it.substringBefore(" |") },
+    )
+
+    @Test fun exitBehindTheFreeStretchChangesNothing() = assertEquals(
+        listOf("Frei für 8 Kilometer", "Gleich 120"),
+        withRoute(chain(limit(2000, 100), free(8000), limit(9000, 120)), exitAt(15_000)).map { it.substringBefore(" |") },
+    )
+
+    @Test fun exitCloseToTheEndDoesNotFlicker() {
+        for (x in 9_000..11_000 step 100)
+            assertTrue(withRoute(chain(limit(2000, 100), free(8000), limit(9000, 120)), exitAt(x)).size <= 3, "exit at $x")
+    }
+
+    @Test fun shortFreeRoadBeforeTheExitStaysSilent() = assertEquals(
+        listOf("Frei für 15 Kilometer", "Gleich 120"),
+        withRoute(chain(limit(2000, 100), free(18000), limit(3000, 120)), exitAt(4_500)).map { it.substringBefore(" |") },
+    )
+
+    @Test fun readsTheNavigation() {
+        fun m(t: String) = Route.leavesIn(t, "A 7")
+        assertEquals(20_000, m("20 km · Bei Ausfahrt 44-Soltau-Ost auf B71 in Richtung Soltau fahren"))
+        assertEquals(1_200, m("1,2\u00a0km · Rechts halten, um auf A27 zu fahren"))
+        assertEquals(80, m("80 m · Links abbiegen auf Severinusstraße"))
+        assertNull(m("3 km · Links halten, um auf A7 zu bleiben"))
+        assertNull(m("Auf A7 nach Südwesten starten"))
+        assertEquals(3_000, m("3 km · Links halten, um auf A71 zu fahren"))
+    }
+
+    @Test fun tileWithoutKnownNextLimit() =
+        assertEquals(listOf("Noch 2 km frei", "Gleich nicht mehr frei"), listOf(1900.0, 300.0).map { Announcement.tile(it, true, null).text })
+
     @Test fun shortFreeStretchStaysSilent() = assertEquals(0, drive(chain(limit(2000, 100), free(2900), limit(3000, 120))).size)
 
     @Test fun threeKilometresAreAnnounced() =
@@ -40,6 +114,9 @@ class EngineTest {
 
     @Test fun barelyThreeKilometresAtTheStart() =
         assertEquals(listOf("Frei für 3 Kilometer", "Gleich 80"), drive(chain(limit(2010, 100), free(3000), limit(3000, 80)), kmh = 230.0).map { it.what.text })
+
+    @Test fun longDistancesAreRoundedDown() =
+        assertEquals(listOf(3, 30, 30, 35, 95, 100, 100, 190), listOf(3, 30, 34, 39, 99, 104, 109, 192).map(Announcement::step))
 
     @Test fun neverFreeOnDynamicUnknownOrTimed() {
         for (k in listOf(Kind.DYNAMIC, Kind.UNKNOWN, Kind.TIMED))

@@ -1,6 +1,6 @@
 # Autobahn frei
 
-**Android-App, die dir per Sprache sagt, wie lange die Autobahn noch ohne Tempolimit ist.**
+**Android-App, die dir zeigt und sagt, wie lange die Autobahn noch ohne Tempolimit ist. Mit Kachel in Android Auto.**
 
 [![Tests](https://github.com/dwoitzik/autobahn-frei/actions/workflows/ci.yml/badge.svg)](https://github.com/dwoitzik/autobahn-frei/actions/workflows/ci.yml)
 [![Kartendaten](https://github.com/dwoitzik/autobahn-frei/actions/workflows/data.yml/badge.svg)](https://github.com/dwoitzik/autobahn-frei/actions/workflows/data.yml)
@@ -18,6 +18,15 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 - Limits mit Uhrzeit, zum Beispiel 130 von 6 bis 20 Uhr: es zählt die Zeit, zu der du dort ankommst
 - Baustellen live von der Autobahn GmbH
 - Läuft los, sobald du sie öffnest, oder ganz von selbst, wenn sich das Handy per Bluetooth mit deinem Auto verbindet, und endet beim Trennen
+- **Android Auto:** Kachel mit Verkehrszeichen neben Karte und Musik, zählt die Kilometer live herunter. Nur beim ersten freien Abschnitt einer Fahrt gibt es einmal eine Einblendung über der Karte, die verlangt Android Auto
+- Abseits der Autobahn bleibt sie still und unsichtbar, bis auf den Eintrag in den Benachrichtigungen, den Android vorschreibt
+- Über 135 km/h wird das Zeichen zum Regenbogen, nur zum Spaß
+- **Art der Ansage wählbar:** nur Anzeige, Anzeige und Sprache, oder nur Sprache
+- **Route aus Google Maps:** fährst du vorher ab, zählt sie nur bis zur Abfahrt
+- **Blitzer.de Plus:** zeigt dessen Warnungen auf Wunsch in derselben Kachel
+- Schließt sich selbst, wenn Android Auto oder das Bluetooth deines Autos getrennt wird
+- Widget für den Startbildschirm und Benachrichtigung zum Umschalten und Beenden
+- Stimme wählbar: die des Handys oder drei mitgelieferte
 - Neue Kartendaten holt sie sich beim Start selbst, rund 2 MB und nur bei Änderungen
 
 ## Was du wissen musst
@@ -28,6 +37,8 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 - **Limits bei Nässe sagt die App nicht an.** Solche Abschnitte zählen als frei.
 - Wochentage werden ignoriert: ein Limit „Mo-Fr“ gilt in der App täglich.
 - Ohne Internet fehlen neue Baustellen.
+- Route und Blitzer-Warnungen liest die App aus den Benachrichtigungen von Google Maps und Blitzer.de Plus. Ändern die ihren Text, fällt das aus, bis die App angepasst ist.
+- **Blitzer-Warnungen darfst du als Fahrer in Deutschland während der Fahrt nicht benutzen** (§ 23 Abs. 1c StVO). Die Funktion ist deshalb ab Werk aus.
 - Die App ist neu und bisher vor allem mit simulierten Fahrten getestet.
 - Richtgeschwindigkeit bleibt 130 km/h.
 
@@ -38,10 +49,18 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 3. App öffnen, „Ansage testen“ drücken. Kommt nichts, in den Android-Einstellungen eine deutsche Sprachausgabe installieren.
 4. Den genauen Standort erlauben. Die App läuft dann bei jedem Öffnen sofort los.
 5. Optional „Mit dem Auto starten“ drücken, dein Auto wählen und beim Standort „Immer zulassen“ einstellen.
+6. Für Android Auto: in dessen Einstellungen zehnmal auf die Version tippen, dann unter „Entwicklereinstellungen“ die Option „Unbekannte Quellen“ einschalten. Sonst zeigt Android Auto nur Apps aus dem Play Store.
+7. Wer beim Fahren „Bitte nicht stören“ nutzt, drückt in der App „Auch bei "Bitte nicht stören" anzeigen“ und erlaubt es dort.
+
+8. Optional „Route aus Google Maps beachten“ und „Warnungen von Blitzer.de übernehmen“ drücken und den Zugriff auf Benachrichtigungen erlauben. In Blitzer.de Plus muss „Benachrichtigungen für Warnungen“ an sein. Sperrt Android den Zugriff, erst in den App-Infos oben rechts „Eingeschränkte Einstellungen zulassen“ wählen.
+
+### Stimmen
+
+Die mitgelieferten Stimmen sind künstlich und mit [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) (Apache 2.0) nach einer Beschreibung erzeugt, keine echte Person wurde kopiert. Jede Aufnahme ist per Spracherkennung geprüft (`tools/voices.py`).
 
 ## Datenschutz
 
-Dein Standort verlässt das Handy nicht. Die App fragt nur zwei Dinge aus dem Netz ab: bei GitHub, ob es neue Kartendaten gibt, und bei der Autobahn GmbH die Baustellen der Autobahn, auf der du gerade bist (zum Beispiel „A7“). Jede Fahrt wird nur auf dem Handy aufgezeichnet, bis du sie selbst teilst.
+Dein Standort verlässt das Handy nicht. Die App fragt nur zwei Dinge aus dem Netz ab: bei GitHub, ob es neue Kartendaten gibt, und bei der Autobahn GmbH die Baustellen der Autobahn, auf der du gerade bist (zum Beispiel „A7“). Jede Fahrt wird nur auf dem Handy aufgezeichnet, bis du sie selbst teilst. Der Zugriff auf Benachrichtigungen ist freiwillig: Android erlaubt ihn nur für alle Apps auf einmal, ausgewertet werden aber nur Google Maps und Blitzer.de Plus, gespeichert wird davon nichts.
 
 ## Limit falsch?
 
@@ -64,7 +83,7 @@ Einmal am Tag lädt GitHub Actions Autobahnen, Rampen und Schilder aus OpenStree
 | `tools/fetch.py` | dasselbe über Overpass, kleiner und ohne Zusatzprogramme |
 | `tools/build.py` | prüft die Limits, schreibt die Kartendatei und die lesbare Liste |
 
-Getestet wird mit verrauschtem GPS, Signalverlust, Ausfahrten und Autobahnkreuzen.
+Getestet wird jede Autobahn in beiden Richtungen, jedes Autobahnkreuz, und dazu 15.000 zufällige Fahrten mit Stau, Stillstand, Funklöchern, springendem GPS, plötzlichen Baustellen und geänderten Routen.
 
 ### Selbst bauen
 

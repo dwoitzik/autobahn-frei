@@ -5,22 +5,53 @@ import java.util.TimeZone
 sealed interface Announcement {
     val text: String
 
+    /** Name of the recording in assets/voices, see tools/voices.py. */
+    val key: String
+
     /** Start of a free stretch, or joining one with enough distance left. */
     data class Free(val km: Int) : Announcement {
         override val text get() = "Frei für $km Kilometer"
+        override val key get() = "free_$km"
     }
 
     /** The announced stretch ends in two kilometres. [next] is null at the end of the known road. */
     data class Ending(val next: Section?) : Announcement {
         override val text get() = "Gleich " + describe(next)
+        override val key get() = "soon_" + short(next)
     }
 
     /** The end was missed, for example without GPS: say what applies now. */
     data class Ended(val next: Section?) : Announcement {
         override val text get() = "Achtung, jetzt " + describe(next)
+        override val key get() = "now_" + short(next)
+    }
+
+    /** The route leaves the Autobahn in two kilometres while it is still free. Only shown: the navigation speaks itself. */
+    data object Leaving : Announcement {
+        override val text get() = "Gleich Abfahrt"
+        override val key get() = "soon_exit"
     }
 
     companion object {
+        /** What the car screen shows on an announced stretch with [left] metres to go. */
+        internal fun tile(left: Double, warned: Boolean, next: Section?, exit: Boolean = false): Tile {
+            val km = ((left + 200) / 1000).toInt()
+            if (exit) return Tile(if (km > 0) "$km km frei, dann Abfahrt" else "Gleich Abfahrt", "free_$km")
+            if (!warned) return Tile("$km km Autobahn frei", "free_$km")
+            val then = if (next == null || next.kind == Kind.UNKNOWN) "" else ", dann " + describe(next)
+            return Tile(if (km > 0) "Noch $km km frei$then" else "Gleich " + describe(next), "soon_" + short(next))
+        }
+
+        /** Long distances are rounded down to steps of 5 and 10 km. */
+        fun step(km: Int) = if (km <= 30) km else if (km <= 100) km - km % 5 else km - km % 10
+
+        private fun short(s: Section?) = when {
+            s == null || s.kind == Kind.UNKNOWN -> "end"
+            s.kind == Kind.DYNAMIC -> "dynamic"
+            s.limit > 0 -> "${s.limit}"
+            else -> "limit"
+        }
+
         private fun describe(s: Section?) = when {
             s == null || s.kind == Kind.UNKNOWN -> "nicht mehr frei"
             s.kind == Kind.DYNAMIC -> "dynamisches Tempolimit"
@@ -29,6 +60,9 @@ sealed interface Announcement {
         }
     }
 }
+
+/** Text for the car screen and the [Announcement.key] that picks its road sign. */
+data class Tile(val text: String, val key: String)
 
 /** Temporary restriction on a carriageway, for example a construction site. */
 data class Overlay(val chain: Chain, val section: Section)
@@ -44,6 +78,13 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     private var run = Section(0, 0, Kind.FREE, 0)
     private var warned = false
     private var seen = 0L
+    private var left = 0.0
+    private var next: Section? = null
+
+    /** Where the route of the navigation leaves [exitChain], if known. */
+    private var exitChain: Chain? = null
+    private var exitAt = 0.0
+    private var exit = false
 
     val chain get() = matcher.chain
     val metre get() = matcher.metre
@@ -54,6 +95,15 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     }
 
     fun section(): Section? = chain?.let { c -> sections(c, metre, matcher.last?.time ?: 0).firstOrNull { metre < it.end } }
+
+    /** Null unless the car is on a free stretch that was announced. */
+    fun tile(): Tile? = if (promise == null || promise !== chain) null else Announcement.tile(left, warned, next, exit)
+
+    /** The navigation leaves this Autobahn in [metres]; null when there is no route or it stays on this road. */
+    fun setExit(metres: Int?) {
+        exitChain = if (metres == null) null else matcher.chain
+        exitAt = matcher.metre + (metres ?: 0)
+    }
 
     fun update(fix: Fix) {
         if (!matcher.update(fix)) return
@@ -77,23 +127,30 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         val i = all.indexOfFirst { at < it.end }
         val now = all.getOrNull(i)
         // Position noise right after the start of an announced stretch may point back before it.
-        if (promise != null && at < run.start) return
+        if (promise != null && at < run.start && at > run.start - NOISE) return
         if (now?.kind == Kind.FREE) {
             if (promise != null && at >= run.end) forget() // the restriction in between was too short for a fix
-            val left = now.end - at
+            // Past the exit the driver did not take it.
+            val off = if (exitChain === chain && at < exitAt + PASSED) exitAt else Double.MAX_VALUE
+            val before = exit
+            exit = off < now.end - if (before) 0 else EXIT_SLACK // the navigation rounds to kilometres
+            left = minOf(now.end.toDouble(), off) - at
+            // A route that was set, changed or left during the stretch changes the promise.
+            if (promise != null && before != exit) forget()
+            next = all.getOrNull(i + 1)
             if (promise == null) {
                 // At the start the whole stretch counts, when joining later only what is left.
-                val length = if (at - now.start < START_ZONE) now.end - now.start.toDouble() else left
+                val length = if (at - now.start < START_ZONE) minOf(now.end.toDouble(), off) - now.start else left
                 if (gps && length >= MIN_FREE) {
                     promise = chain
                     run = now
-                    say(Announcement.Free(((left + 200) / 1000).toInt().coerceAtLeast(MIN_FREE / 1000)))
+                    say(Announcement.Free(Announcement.step(((left + 200) / 1000).toInt().coerceAtLeast(MIN_FREE / 1000))))
                 }
             } else {
                 run = now
                 if (!warned && left <= WARN) {
                     warned = true
-                    say(Announcement.Ending(all.getOrNull(i + 1)))
+                    say(if (exit) Announcement.Leaving else Announcement.Ending(next))
                 }
             }
         } else if (gps) {
@@ -127,7 +184,10 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     companion object {
         const val MIN_FREE = 3000
         const val WARN = 2000
+        private const val NOISE = 100
         private const val START_ZONE = 250
+        private const val PASSED = 500
+        private const val EXIT_SLACK = 1000
         private val BERLIN = TimeZone.getTimeZone("Europe/Berlin")
         /** Metres per minute at 250 and 80 km/h, and the tolerance in minutes at both ends of a time window. */
         private const val FASTEST = 4167.0

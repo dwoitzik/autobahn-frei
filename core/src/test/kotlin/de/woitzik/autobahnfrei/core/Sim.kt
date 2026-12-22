@@ -2,7 +2,6 @@ package de.woitzik.autobahnfrei.core
 
 import java.io.File
 import java.util.Random
-import kotlin.math.abs
 
 /** [at] is the metre on the chain if known: the car moves along it, so its true position is exact. */
 class Point(val lat: Double, val lon: Double, val at: Double? = null)
@@ -107,7 +106,7 @@ object Sim {
         if (want.size != got.size) errors += "expected ${want.size} announcements, got ${got.size}"
         for ((w, g) in want.zip(got)) {
             val same = when (val x = w.what) {
-                is Announcement.Free -> g.what is Announcement.Free && abs(g.what.km - x.km) <= 1
+                is Announcement.Free -> g.what is Announcement.Free && g.what.km in (-1..1).map { Announcement.step(x.km + it) }
                 else -> g.what::class == x::class && g.what.text == x.text
             }
             if (!same || g.metre < w.metre - tolerance || g.metre > w.metre + tolerance)

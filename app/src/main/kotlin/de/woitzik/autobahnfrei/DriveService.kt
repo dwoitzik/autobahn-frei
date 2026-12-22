@@ -2,6 +2,7 @@ package de.woitzik.autobahnfrei
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,12 +25,16 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import de.woitzik.autobahnfrei.core.Announcement
+import de.woitzik.autobahnfrei.core.Chain
 import de.woitzik.autobahnfrei.core.DriveLog
 import de.woitzik.autobahnfrei.core.Engine
 import de.woitzik.autobahnfrei.core.Fix
 import de.woitzik.autobahnfrei.core.Kind
 import de.woitzik.autobahnfrei.core.Matcher
 import de.woitzik.autobahnfrei.core.RoadData
+import de.woitzik.autobahnfrei.core.Route
+import de.woitzik.autobahnfrei.core.Tile
 import java.io.File
 import java.io.Writer
 import java.text.SimpleDateFormat
@@ -51,6 +56,11 @@ class DriveService : Service(), LocationListener {
     private var visible = 0
     private var lastGood = -10_000L
     private var lastMoved = SystemClock.elapsedRealtime()
+    private var lastScreen = 0L // when Android Auto was last connected during this drive
+    private var fast = false
+    private var route: String? = null
+    private var routeChain: Chain? = null
+    private var exitSeen = -ROUTE_GONE_MS
     private var data: RoadData? = null
     private val sites = RoadworksClient()
 
@@ -65,12 +75,22 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (intent?.action == STOP) {
+            closeApp()
+            return START_NOT_STICKY
+        }
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == READ) {
+            CarMessage.close(this)
+            if (!running) stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == MUTE) {
-            if (running) handler.post { muted = !muted; show(shown, true) } else stopSelf()
+            Voices.setSilent(this, !Voices.silent(this))
+            if (running) handler.post { speaker.interrupt(); show(shown, true) } else stopSelf()
             return START_NOT_STICKY
         }
         // Normal importance keeps it out of the collapsed silent section; it still makes no sound.
@@ -79,13 +99,14 @@ class DriveService : Service(), LocationListener {
         channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         getSystemService(NotificationManager::class.java).run {
             createNotificationChannel(channel)
+            // Away from the Autobahn: no icon in the status bar, folded up at the end of the list.
+            createNotificationChannel(NotificationChannel(QUIET, getString(R.string.quiet_channel), NotificationManager.IMPORTANCE_MIN))
             deleteNotificationChannel("drive")
         }
         val note = notification(getString(R.string.waiting_gps))
         startForeground(NOTE, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         if (!running) {
             running = true
-            muted = false
             handler.post(::begin)
         }
         return START_NOT_STICKY
@@ -132,7 +153,9 @@ class DriveService : Service(), LocationListener {
         engine = Engine(roads) { a ->
             Log.i(TAG, "say: ${a.text}")
             log?.write(DriveLog.line(System.currentTimeMillis(), a) + "\n")
-            if (!muted) speaker.say(a.text)
+            if (!Voices.silent(this) && a !is Announcement.Leaving) speaker.say(a.key, a.text)
+            // Without a car screen the running notification already shows the distance.
+            if (engine?.tile() == null && onScreen()) CarMessage.brief(this, Tile(a.text, a.key))
         }
         Log.i(TAG, "using road data ${roads.version}")
     }
@@ -143,16 +166,48 @@ class DriveService : Service(), LocationListener {
         engine?.tick(System.currentTimeMillis())
         val now = SystemClock.elapsedRealtime()
         if (now - lastGood > 10_000) waiting()
+        CarMessage.connected(this, onScreen())
+        // Without a position the distance would stay as it was.
+        CarMessage.free(this, if (onScreen() && now - lastGood < BLIND_MS) engine?.tile() else null, fast)
+        if (CarScreen.connected(this)) {
+            lastScreen = now
+            lastMoved = now // a closed road can take hours; the end of the drive is the disconnect
+        } else if (lastScreen != 0L && now - lastScreen > SCREEN_GONE_MS) {
+            Log.i(TAG, "stopped, Android Auto is disconnected")
+            return closeApp()
+        }
         if (now - lastMoved > IDLE_MS) {
-            Log.i(TAG, "stopped after an hour without driving")
-            return stopSelf()
+            Log.i(TAG, "stopped, no driving for a long time")
+            return closeApp()
         }
         log?.flush()
         handler.postDelayed(::tick, 1000)
     }
 
+    private fun onScreen() = Display.get(this) == Display.TILE && CarScreen.connected(this)
+
+    private fun followRoute(e: Engine) {
+        val now = SystemClock.elapsedRealtime()
+        val title = Navigation.title
+        // While Maps calculates a new route there is no distance for a moment.
+        val metres = title?.let { t -> e.chain?.let { Route.leavesIn(t, it.ref) } }
+        if (metres == null && now - exitSeen < ROUTE_GONE_MS) return
+        if (metres != null) exitSeen = now
+        if (title == route && e.chain === routeChain) return
+        route = title
+        routeChain = e.chain
+        e.setExit(metres)
+    }
+
+    /** Ends the drive and removes the app from the screen and the list of recent apps. */
+    private fun closeApp() {
+        getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        stopSelf()
+    }
+
     override fun onLocationChanged(l: Location) {
         val e = engine ?: return
+        fast = l.speed > if (fast) FAST - 1.5f else FAST
         val fix = Fix(
             System.currentTimeMillis(), l.latitude, l.longitude, l.speed.toDouble(),
             // Some receivers report exactly 0 instead of "unknown"; the course then comes from the positions.
@@ -160,10 +215,12 @@ class DriveService : Service(), LocationListener {
         )
         log?.write(DriveLog.line(fix) + "\n")
         e.update(fix)
+        followRoute(e)
         if (fix.accuracy > Matcher.MAX_ACCURACY) return
         lastGood = SystemClock.elapsedRealtime()
         if (fix.speed > 5) lastMoved = lastGood
         val c = e.chain
+        onAutobahn = c != null
         if (c != null) data?.let { d ->
             sites.refresh(d, c.ref, { handler.post(it) }) { found ->
                 Log.i(TAG, "${c.ref}: ${found.size} active construction sites")
@@ -191,6 +248,7 @@ class DriveService : Service(), LocationListener {
         if (text == shown && !force) return
         shown = text
         status = text
+        Widget.draw(this, text)
         getSystemService(NotificationManager::class.java).notify(NOTE, notification(text))
     }
 
@@ -198,16 +256,16 @@ class DriveService : Service(), LocationListener {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val mute = PendingIntent.getService(this, 3, Intent(this, DriveService::class.java).setAction(MUTE), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, DriveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, if (onAutobahn) CHANNEL else QUIET)
             .setSmallIcon(R.drawable.ic_drive)
             .setContentTitle(text)
-            .setContentText(getString(if (muted) R.string.is_muted else R.string.is_on))
+            .setContentText(getString(if (Voices.silent(this)) R.string.is_muted else R.string.is_on))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_NAVIGATION)
-            .addAction(Notification.Action.Builder(null, getString(if (muted) R.string.unmute else R.string.mute), mute).build())
+            .addAction(Notification.Action.Builder(null, getString(if (Voices.silent(this)) R.string.unmute else R.string.mute), mute).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.quit), stop).build())
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
@@ -223,27 +281,39 @@ class DriveService : Service(), LocationListener {
             log?.close()
             log = null
             if (wake.isHeld) wake.release()
+            // A status or announcement may have been posted while the service was stopping.
+            CarMessage.clear(this)
+            getSystemService(NotificationManager::class.java).cancel(NOTE)
         }
         thread.quitSafely()
         sites.close()
         speaker.close()
         running = false
+        onAutobahn = false
         status = null
+        Widget.draw(this, null)
         super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL = "running"
+        private const val QUIET = "waiting"
         private const val NOTE = 1
         private const val IDLE_MS = 60 * 60_000L
+        private const val FAST = 135 / 3.6f // just for fun: above this the "free" sign turns into a rainbow
+        private const val ROUTE_GONE_MS = 30_000L
+        private const val BLIND_MS = 120_000L
+        private const val SCREEN_GONE_MS = 20_000L // a loose cable must not end the drive
         const val STOP = "stop"
         const val MUTE = "mute"
-        @Volatile var muted = false; private set
+        const val READ = "read"
         @Volatile var running = false; private set
+        @Volatile var onAutobahn = false; private set
         @Volatile var status: String? = null; private set
 
         fun start(c: Context) = c.startForegroundService(Intent(c, DriveService::class.java))
         fun mute(c: Context) = c.startService(Intent(c, DriveService::class.java).setAction(MUTE))
+        fun close(c: Context) = c.startService(Intent(c, DriveService::class.java).setAction(STOP))
         fun stop(c: Context) = c.stopService(Intent(c, DriveService::class.java))
     }
 }
