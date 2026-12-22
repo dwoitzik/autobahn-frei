@@ -1,0 +1,153 @@
+package de.woitzik.autobahnfrei.core
+
+import java.util.TimeZone
+
+sealed interface Announcement {
+    val text: String
+
+    /** Start of a free stretch, or joining one with enough distance left. */
+    data class Free(val km: Int) : Announcement {
+        override val text get() = "Frei für $km Kilometer"
+    }
+
+    /** The announced stretch ends in two kilometres. [next] is null at the end of the known road. */
+    data class Ending(val next: Section?) : Announcement {
+        override val text get() = "Gleich " + describe(next)
+    }
+
+    /** The end was missed, for example without GPS: say what applies now. */
+    data class Ended(val next: Section?) : Announcement {
+        override val text get() = "Achtung, jetzt " + describe(next)
+    }
+
+    companion object {
+        private fun describe(s: Section?) = when {
+            s == null || s.kind == Kind.UNKNOWN -> "nicht mehr frei"
+            s.kind == Kind.DYNAMIC -> "dynamisches Tempolimit"
+            s.limit > 0 -> "${s.limit}"
+            else -> "Tempolimit"
+        }
+    }
+}
+
+/** Temporary restriction on a carriageway, for example a construction site. */
+data class Overlay(val chain: Chain, val section: Section)
+
+/** Turns GPS positions into announcements. Not thread safe. */
+class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
+    private val matcher = Matcher(data)
+    private var overlays: Map<Chain, List<Section>> = emptyMap()
+    private val effective = HashMap<Chain, List<Section>>()
+
+    /** The free stretch the driver was told about. */
+    private var promise: Chain? = null
+    private var run = Section(0, 0, Kind.FREE, 0)
+    private var warned = false
+    private var seen = 0L
+
+    val chain get() = matcher.chain
+    val metre get() = matcher.metre
+
+    fun setOverlays(list: List<Overlay>) {
+        overlays = list.groupBy({ it.chain }, { it.section })
+        effective.clear()
+    }
+
+    fun section(): Section? = chain?.let { c -> sections(c, metre, matcher.last?.time ?: 0).firstOrNull { metre < it.end } }
+
+    fun update(fix: Fix) {
+        if (!matcher.update(fix)) return
+        val chain = matcher.chain ?: return
+        if (promise !== chain || fix.time - seen > FORGET_MS) forget()
+        seen = fix.time
+        evaluate(chain, matcher.metre, fix.time, true)
+    }
+
+    /** Call about once per second: keeps the end warning working while GPS is lost. */
+    fun tick(time: Long) {
+        val fix = matcher.last ?: return
+        val chain = matcher.chain ?: return
+        val age = time - fix.time
+        if (promise !== chain || age !in 2_000..MAX_BLIND_MS) return
+        evaluate(chain, matcher.metre + fix.speed * age / 1000, time, false)
+    }
+
+    private fun evaluate(chain: Chain, at: Double, time: Long, gps: Boolean) {
+        val all = sections(chain, at, time)
+        val i = all.indexOfFirst { at < it.end }
+        val now = all.getOrNull(i)
+        // Position noise right after the start of an announced stretch may point back before it.
+        if (promise != null && at < run.start) return
+        if (now?.kind == Kind.FREE) {
+            if (promise != null && at >= run.end) forget() // the restriction in between was too short for a fix
+            val left = now.end - at
+            if (promise == null) {
+                // At the start the whole stretch counts, when joining later only what is left.
+                val length = if (at - now.start < START_ZONE) now.end - now.start.toDouble() else left
+                if (gps && length >= MIN_FREE) {
+                    promise = chain
+                    run = now
+                    say(Announcement.Free(((left + 200) / 1000).toInt().coerceAtLeast(MIN_FREE / 1000)))
+                }
+            } else {
+                run = now
+                if (!warned && left <= WARN) {
+                    warned = true
+                    say(Announcement.Ending(all.getOrNull(i + 1)))
+                }
+            }
+        } else if (gps) {
+            if (promise != null && !warned) say(Announcement.Ended(now))
+            forget()
+        }
+    }
+
+    private fun forget() {
+        promise = null
+        warned = false
+    }
+
+    /** The sections as they will be when the car gets there: a limit that is off at that time is free road. */
+    private fun sections(chain: Chain, at: Double, time: Long): List<Section> {
+        val all = fixed(chain)
+        if (all.none { it.kind == Kind.TIMED && it.from >= 0 && it.end > at }) return all
+        val now = ((time + BERLIN.getOffset(time)) % 86_400_000L) / 60_000.0
+        return merge(all.map { s ->
+            if (s.kind != Kind.TIMED) return@map s
+            val first = now + (s.start - at).coerceAtLeast(0.0) / FASTEST - CLOCK
+            val last = now + (s.end - at).coerceAtLeast(0.0) / SLOWEST + CLOCK
+            if (s.appliesWithin(first, last)) s else Section(s.start, s.end, Kind.FREE, 0)
+        })
+    }
+
+    private fun fixed(chain: Chain) = effective.getOrPut(chain) {
+        merge(overlays[chain].orEmpty().fold(chain.sections, ::cut))
+    }
+
+    companion object {
+        const val MIN_FREE = 3000
+        const val WARN = 2000
+        private const val START_ZONE = 250
+        private val BERLIN = TimeZone.getTimeZone("Europe/Berlin")
+        /** Metres per minute at 250 and 80 km/h, and the tolerance in minutes at both ends of a time window. */
+        private const val FASTEST = 4167.0
+        private const val SLOWEST = 1333.0
+        private const val CLOCK = 2.0
+        private const val FORGET_MS = 5 * 60_000L
+        private const val MAX_BLIND_MS = 120_000L
+
+        /** An overlay only replaces road that is or may become free: it can never lift a limit. */
+        internal fun cut(base: List<Section>, o: Section): List<Section> = base.flatMap { s ->
+            val a = maxOf(s.start, o.start)
+            val b = minOf(s.end, o.end)
+            if (s.kind != Kind.FREE && s.kind != Kind.TIMED || o.kind == Kind.FREE || a >= b) listOf(s)
+            else listOf(s.copy(end = a), Section(a, b, o.kind, o.limit), s.copy(start = b)).filter { it.end > it.start }
+        }
+
+        internal fun merge(list: List<Section>): List<Section> = list.fold(ArrayList<Section>()) { r, s ->
+            val p = r.lastOrNull()
+            if (p != null && p.kind == s.kind && p.limit == s.limit && p.from == s.from && p.to == s.to) r[r.size - 1] = p.copy(end = s.end) else r.add(s)
+            r
+        }
+    }
+}

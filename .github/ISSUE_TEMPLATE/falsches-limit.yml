@@ -1,0 +1,18 @@
+name: Falsches Tempolimit
+description: Die App hat "frei" gesagt, wo ein Limit gilt, oder umgekehrt
+labels: [kartendaten]
+body:
+  - type: input
+    attributes: { label: Autobahn und Fahrtrichtung, placeholder: A 7 Richtung Süden }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Wo, description: Kilometer oder zwischen welchen Ausfahrten }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Was steht auf dem Schild, placeholder: 120 von 6 bis 20 Uhr }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Was hat die App gesagt }
+  - type: markdown
+    attributes:
+      value: Fahrtenlogs enthalten deine genaue Strecke mit Uhrzeit. Bitte nicht öffentlich anhängen.

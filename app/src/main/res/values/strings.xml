@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autobahn frei</string>
+    <string name="start">Start</string>
+    <string name="stop">Stopp</string>
+    <string name="test_voice">Ansage testen</string>
+    <string name="share">Letzte Fahrt teilen</string>
+    <string name="no_drive">Noch keine Fahrt aufgezeichnet</string>
+    <string name="channel">Fahrt läuft</string>
+    <string name="waiting_gps">Warte auf GPS</string>
+    <string name="off_road">Nicht auf der Autobahn</string>
+    <string name="need_location">Ohne genauen Standort geht es nicht.</string>
+    <string name="no_voice">Keine deutsche Sprachausgabe installiert</string>
+    <string name="stopped">Aus</string>
+    <string name="hint">Verkehrszeichen gelten immer. Die Kartendaten können falsch oder veraltet sein. Limits bei Nässe werden nicht angesagt.</string>
+    <string name="data">Kartendaten: %1$s\n© OpenStreetMap contributors (ODbL)</string>
+</resources>
