@@ -41,12 +41,48 @@ class EngineTest {
         Sim.drive(c.path(0.0, c.length - 1.0), 144.0).forEach { e.update(it); if (seen.isEmpty() || seen.last() != e.tile()) seen += e.tile() }
         assertEquals(
             listOf(
-                null, "5 km Autobahn frei", "4 km Autobahn frei", "3 km Autobahn frei", "2 km Autobahn frei",
-                "Noch 2 km frei, dann 120", "Noch 1 km frei, dann 120", "Gleich 120", null,
+                null, "100, in 1 km frei", "100, gleich frei", "5 km Autobahn frei", "4 km Autobahn frei", "3 km Autobahn frei", "2 km Autobahn frei",
+                "Noch 2 km frei, dann 120", "Noch 1 km frei, dann 120", "Gleich 120", "Tempolimit 120",
             ),
             seen.map { it?.text },
         )
-        assertEquals(listOf("free_5", "soon_120"), listOf(seen[1]!!.key, seen[5]!!.key))
+        assertEquals(listOf("now_100", "free_5", "soon_120", "now_120"), listOf(seen[1]!!.key, seen[3]!!.key, seen[7]!!.key, seen[10]!!.key))
+        assertEquals(listOf(false, true, true, false), listOf(seen[1]!!.free, seen[3]!!.free, seen[7]!!.free, seen[10]!!.free))
+    }
+
+    @Test fun tileOnRoadThatIsNeverPromised() {
+        val c = chain(Triple(3500, Kind.DYNAMIC, 0), free(2000), Triple(3000, Kind.UNKNOWN, 0), free(500), limit(3000, 80))
+        val seen = LinkedHashSet<String?>()
+        val said = ArrayList<String>()
+        val e = Engine(RoadData(1, listOf(c), emptyList())) { said += it.text }
+        Sim.drive(c.path(0.0, c.length - 1.0), 108.0).forEach { e.update(it); seen += e.tile()?.text }
+        assertEquals(emptyList(), said)
+        assertEquals(
+            listOf(
+                null, "Anzeige gilt, in 3 km frei", "Anzeige gilt, in 2 km frei", "Anzeige gilt, in 1 km frei", "Anzeige gilt, gleich frei",
+                "Noch 2 km frei", "Noch 1 km frei", "Gleich nicht mehr frei", "Limit unbekannt", "Gleich 80", "Tempolimit 80",
+            ),
+            seen.toList(),
+        )
+    }
+
+    /** Without this the A 6 was "free for 70 km" for three seconds, until its construction site was known. */
+    @Test fun waitsForConstructionSites() {
+        val c = chain(free(20_000))
+        val said = ArrayList<String>()
+        val e = Engine(RoadData(1, listOf(c), emptyList())) { said += it.text }
+        var known = false
+        e.ready = { known }
+        for ((i, f) in Sim.drive(c.path(0.0, 9000.0), 144.0).withIndex()) {
+            if (i == 50) {
+                assertEquals(null, e.tile())
+                assertEquals(emptyList(), said)
+                e.setOverlays(listOf(Overlay(c, Section(8000, 9000, Kind.LIMIT, 80))))
+                known = true
+            }
+            e.update(f)
+            if (i == 50) assertEquals(listOf("Frei für 6 Kilometer"), said)
+        }
     }
 
     /** Like the app: a new distance counts when the navigation shows another text. [route] gives it for a position. */

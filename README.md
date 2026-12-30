@@ -18,7 +18,7 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 - Limits mit Uhrzeit, zum Beispiel 130 von 6 bis 20 Uhr: es zählt die Zeit, zu der du dort ankommst
 - Baustellen live von der Autobahn GmbH
 - Läuft los, sobald du sie öffnest, oder ganz von selbst, wenn sich das Handy per Bluetooth mit deinem Auto verbindet, und endet beim Trennen
-- **Android Auto:** Kachel mit Verkehrszeichen neben Karte und Musik, zählt die Kilometer live herunter. Nur beim ersten freien Abschnitt einer Fahrt gibt es einmal eine Einblendung über der Karte, die verlangt Android Auto
+- **Android Auto:** Kachel mit Verkehrszeichen neben Karte und Musik, zählt die Kilometer live herunter. Bei Tempolimit oder dynamischer Anzeige steht dort, wann es wieder frei wird: „120, in 4 km frei“. Nur einmal pro Fahrt gibt es einmal eine Einblendung über der Karte, die verlangt Android Auto
 - Abseits der Autobahn bleibt sie still und unsichtbar, bis auf den Eintrag in den Benachrichtigungen, den Android vorschreibt
 - Über 135 km/h wird das Zeichen zum Regenbogen, nur zum Spaß
 - **Art der Ansage wählbar:** nur Anzeige, Anzeige und Sprache, oder nur Sprache
@@ -34,10 +34,10 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 
 **Es gelten immer die Verkehrszeichen, nie die App.** Die Limits stammen aus OpenStreetMap und können falsch oder veraltet sein.
 
-- Dynamische Anzeigen und unbekannte Abschnitte werden nie als frei angesagt.
+- Dynamische Anzeigen und unbekannte Abschnitte werden nie als frei angesagt. Die Kachel zeigt dort „Anzeige gilt“ oder „Limit unbekannt“.
 - **Limits bei Nässe sagt die App nicht an.** Solche Abschnitte zählen als frei.
 - Wochentage werden ignoriert: ein Limit „Mo-Fr“ gilt in der App täglich.
-- Ohne Internet fehlen neue Baustellen.
+- Ohne Internet fehlen neue Baustellen. Baustellen neben der Fahrbahn, bei denen alle Spuren samt Standstreifen offen sind und kein Limit genannt ist, zählen nicht.
 - Route und Blitzer-Warnungen liest die App aus den Benachrichtigungen von Google Maps und Blitzer.de Plus. Ändern die ihren Text, fällt das aus, bis die App angepasst ist.
 - **Blitzer-Warnungen darfst du als Fahrer in Deutschland während der Fahrt nicht benutzen** (§ 23 Abs. 1c StVO). Die Funktion ist deshalb ab Werk aus.
 - Die App ist neu und bisher vor allem mit simulierten Fahrten getestet.
@@ -73,7 +73,7 @@ Alle Abschnitte zum Nachlesen: [sections.md](https://github.com/dwoitzik/autobah
 
 Einmal am Tag lädt GitHub Actions Autobahnen, Rampen und Schilder aus OpenStreetMap und baut daraus eine kompakte Datei. Sie wird nur veröffentlicht, wenn alles plausibel ist und simulierte Fahrten über das ganze Netz die richtigen Ansagen liefern. Gesperrt, also nie als frei angesagt, wird unter anderem:
 
-- wo ein eingetragenes Verkehrsschild dem Limit der Straße widerspricht
+- bis zu 2 km ab einem eingetragenen Verkehrsschild, das dem Limit der Straße widerspricht (Schilder unter 80 an Ausfahrten zählen nicht, die gelten der Abfahrt)
 - ein kurzes „freies“ Stück zwischen zwei Abschnitten mit dynamischer Anzeige
 
 | Pfad | Inhalt |

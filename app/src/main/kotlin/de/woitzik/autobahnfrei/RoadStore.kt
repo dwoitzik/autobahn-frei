@@ -91,7 +91,8 @@ object RoadStore {
             }
             val fresh = part.inputStream().use(RoadData::read)
             val current = load(c)
-            if (fresh.version <= current.version) {
+            // The same day with another ETag is a correction.
+            if (fresh.version < current.version) {
                 prefs.edit().putString("etag", tag).apply()
                 return false
             }

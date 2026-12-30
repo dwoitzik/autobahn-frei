@@ -42,6 +42,25 @@ sealed interface Announcement {
             return Tile(if (km > 0) "Noch $km km frei$then" else "Gleich " + describe(next), "soon_" + short(next))
         }
 
+        /** What the car screen shows on limited road, [freeIn] metres before the next stretch without a limit. */
+        internal fun limited(now: Section, freeIn: Double?): Tile {
+            val sure = now.kind != Kind.TIMED || now.from >= 0
+            val name = when {
+                now.kind == Kind.DYNAMIC -> "Anzeige gilt"
+                now.limit > 0 && sure -> "${now.limit}"
+                else -> "Limit unbekannt"
+            }
+            val km = freeIn?.let { ((it + 200) / 1000).toInt() }
+            val text = when {
+                km == null || km > 99 -> if (now.limit > 0 && sure) "Tempolimit $name" else name
+                km == 0 -> "$name, gleich frei"
+                else -> "$name, in $km km frei"
+            }
+            return Tile(text, LIMITED + if (sure) short(now) else "end")
+        }
+
+        const val LIMITED = "now_"
+
         /** Long distances are rounded down to steps of 5 and 10 km. */
         fun step(km: Int) = if (km <= 30) km else if (km <= 100) km - km % 5 else km - km % 10
 
@@ -62,7 +81,10 @@ sealed interface Announcement {
 }
 
 /** Text for the car screen and the [Announcement.key] that picks its road sign. */
-data class Tile(val text: String, val key: String)
+data class Tile(val text: String, val key: String) {
+    /** False when it shows a limit and not a free stretch. */
+    val free get() = !key.startsWith(Announcement.LIMITED)
+}
 
 /** Temporary restriction on a carriageway, for example a construction site. */
 data class Overlay(val chain: Chain, val section: Section)
@@ -87,6 +109,13 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     private var exitAt = 0.0
     private var exit = false
 
+    /** Shown while nothing is promised: the limit, or a free stretch too short to be announced. */
+    private var other: Tile? = null
+    private var otherChain: Chain? = null
+
+    /** False while something about a road is still being loaded. Nothing new is said or shown until then. */
+    var ready: (Chain) -> Boolean = { true }
+
     val chain get() = matcher.chain
     val metre get() = matcher.metre
 
@@ -97,8 +126,13 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
 
     fun section(): Section? = chain?.let { c -> sections(c, metre, matcher.last?.time ?: 0).firstOrNull { metre < it.end } }
 
-    /** Null unless the car is on a free stretch that was announced. */
-    fun tile(): Tile? = if (promise == null || promise !== chain) null else Announcement.tile(left, warned, next, exit)
+    /** Null away from the Autobahn. */
+    fun tile(): Tile? = when {
+        chain == null -> null
+        promise === chain -> Announcement.tile(left, warned, next, exit)
+        otherChain === chain -> other
+        else -> null
+    }
 
     /** The navigation leaves this Autobahn in [metres]; null when there is no route or it stays on this road. */
     fun setExit(metres: Int?) {
@@ -113,6 +147,10 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         val chain = matcher.chain ?: return
         if (promise !== chain || fix.time - seen > FORGET_MS) forget()
         seen = fix.time
+        if (promise == null && !ready(chain)) {
+            other = null
+            return
+        }
         evaluate(chain, matcher.metre, fix.time, true)
     }
 
@@ -121,6 +159,7 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         val fix = matcher.last ?: return
         val chain = matcher.chain ?: return
         val age = time - fix.time
+        if (age > STALE_MS) other = null
         if (promise !== chain || age !in 2_000..MAX_BLIND_MS) return
         evaluate(chain, matcher.metre + fix.speed * age / 1000, time, false)
     }
@@ -164,6 +203,18 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
             if (promise != null && !warned) say(Announcement.Ended(now))
             forget()
         }
+        if (gps) {
+            other = if (promise == null && now != null) describe(all, i, at) else null
+            otherChain = chain
+        }
+    }
+
+    private fun describe(all: List<Section>, i: Int, at: Double): Tile {
+        val now = all[i]
+        if (now.kind == Kind.FREE) return Announcement.tile(left, true, next, exit)
+        val free = all.drop(i + 1).firstOrNull { it.kind == Kind.FREE && it.end - it.start >= MIN_SHOWN }
+        val leaves = free != null && exitChain === chain && exitAt > at - PASSED && exitAt < free.start
+        return Announcement.limited(now, if (leaves) null else free?.let { it.start - at })
     }
 
     private fun forget() {
@@ -191,6 +242,8 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     companion object {
         const val MIN_FREE = 3000
         const val WARN = 2000
+        private const val MIN_SHOWN = 1000
+        private const val STALE_MS = 10_000L
         private const val REROUTE_MS = 30_000L
         private const val NOISE = 100
         private const val START_ZONE = 250

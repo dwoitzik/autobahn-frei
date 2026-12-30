@@ -56,5 +56,17 @@ class RoadworksTest {
         }
     }
 
+    @Test fun workBesideTheRoadChangesNothing() {
+        fun beside(lanes: String, text: String = "") = Roadwork.parse(
+            """{"roadworks":[{"title":"x","impact":{"symbols":[$lanes]},"description":["$text"],"geometry":{"coordinates":[[9.0,50.0],[9.1,50.0]]}}]}""",
+        ).single().beside
+        assertTrue(beside(""""SEPARATE","ARROW_UP","ARROW_UP","BORDER_RIGHT","BREAKDOWN_LANE""""))
+        assertTrue(!beside(""""SEPARATE","ARROW_UP","ARROW_UP","BORDER_RIGHT","BREAKDOWN_LANE"""", "Max. 80 km/h"))
+        assertTrue(!beside(""""SEPARATE","ARROW_UP","CLOSED","BORDER_RIGHT","BREAKDOWN_LANE""""))
+        assertTrue(!beside(""""SEPARATE","ARROW_UP","ARROW_UP","BORDER_RIGHT","CLOSED""""))
+        assertTrue(!beside(""""SEPARATE","ARROW_UP","ARROW_UP""""))
+        assertTrue(!beside(""))
+    }
+
     @Test fun brokenAnswerIsRejected() { assertFailsWith<org.json.JSONException> { Roadwork.parse("<html>") } }
 }

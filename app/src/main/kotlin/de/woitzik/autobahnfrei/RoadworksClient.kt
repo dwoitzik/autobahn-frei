@@ -22,10 +22,13 @@ class RoadworksClient {
     private var ref = ""
     private var next = 0L
     private var generation = 0
+    private var answered = ""
+    private var asked = 0L
 
     fun refresh(data: RoadData, wanted: String, post: (() -> Unit) -> Unit, use: (List<Overlay>) -> Unit) {
         val now = SystemClock.elapsedRealtime()
         if (wanted == ref && now < next) return
+        if (wanted != ref) asked = now
         ref = wanted
         next = now + INTERVAL
         val mine = generation
@@ -33,10 +36,10 @@ class RoadworksClient {
             try {
                 val sites = Roadwork.parse(get("https://verkehr.autobahn.de/o/autobahn/${wanted.replace(" ", "")}/services/roadworks"))
                 val found = Roadwork.overlays(data, wanted, sites, LocalDateTime.now(ZoneId.of("Europe/Berlin")))
-                post { if (ref == wanted && generation == mine) use(found) }
+                post { if (ref == wanted && generation == mine) { answered = wanted; use(found) } }
             } catch (e: IOException) {
                 Log.w(TAG, "no construction sites: $e")
-                post { if (ref == wanted) next = SystemClock.elapsedRealtime() + RETRY }
+                post { if (ref == wanted) { answered = wanted; next = SystemClock.elapsedRealtime() + RETRY } }
             } catch (e: JSONException) {
                 Log.w(TAG, "unexpected answer: $e")
             }
@@ -55,9 +58,13 @@ class RoadworksClient {
         }
     }
 
+    /** Is it known whether [wanted] has construction sites? With a bad connection the answer is not awaited for long. */
+    fun known(wanted: String) = answered == wanted || ref == wanted && SystemClock.elapsedRealtime() - asked > PATIENCE
+
     /** Forget everything, because positions refer to the road data in use. */
     fun reset() {
         ref = ""
+        answered = ""
         generation++
     }
 
@@ -65,6 +72,7 @@ class RoadworksClient {
 
     private companion object {
         const val INTERVAL = 10 * 60_000L
+        const val PATIENCE = 8_000L
         const val RETRY = 60_000L
     }
 }

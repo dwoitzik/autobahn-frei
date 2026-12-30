@@ -14,14 +14,19 @@ import de.woitzik.autobahnfrei.core.Camera
  * here unread. Only the diagnosis log, when switched on, stores instructions of Google Maps, see [Recorder].
  */
 class Navigation : NotificationListenerService() {
-    /** Only during a drive: otherwise Android would wake this app for every notification of the phone. */
+    /**
+     * Stays connected between drives. Disconnecting would save next to nothing, and Android does not connect reliably
+     * again: in version 1.1.0 the route and the cameras were missing on every real drive because of that.
+     */
     override fun onListenerConnected() {
         current = this
-        if (DriveService.running) return activeNotifications.orEmpty().forEach(::read)
-        // After a restart Android connects even a listener it has marked as unbound, and then ignores requestUnbind():
-        // this object would stay connected but deaf, also during the next drive. So clear the mark first.
-        requestRebind(ComponentName(this, Navigation::class.java))
-        requestUnbind()
+        readAll()
+    }
+
+    private fun readAll() = try {
+        activeNotifications.orEmpty().forEach(::read)
+    } catch (e: RuntimeException) { // disconnected in this moment
+        android.util.Log.w(TAG, "listener: $e")
     }
 
     override fun onNotificationPosted(n: StatusBarNotification) = read(n)
@@ -44,23 +49,29 @@ class Navigation : NotificationListenerService() {
     }
 
     private fun read(n: StatusBarNotification) {
+        if (!DriveService.running) return
         if (n.packageName == BLITZER) return warning(n)
         if (n.packageName != MAPS || !n.isOngoing) return
         source = n.key
-        title = n.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val extras = n.notification.extras
+        title = (extras.getCharSequence(Notification.EXTRA_TITLE) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
     }
 
     companion object {
         private const val MAPS = "com.google.android.apps.maps"
         const val BLITZER = "de.blitzer.plus"
         private var source: String? = null
-        private var current: Navigation? = null
+        @Volatile private var current: Navigation? = null
 
-        fun listen(c: Context, on: Boolean) {
+        /** At the start of a drive, and again when the connection is missing. */
+        fun listen(c: Context) {
             if (!allowed(c)) return
-            if (on) requestRebind(ComponentName(c, Navigation::class.java))
-            else try { current?.requestUnbind() } catch (e: RuntimeException) { android.util.Log.w(TAG, "listener: $e") }
+            // Does nothing when connected; undoes the disconnecting of version 1.1.0.
+            requestRebind(ComponentName(c, Navigation::class.java))
+            current?.readAll()
         }
+
+        val connected get() = current != null
 
         /** The current instruction with its distance, null without a route. */
         @Volatile var title: String? = null; private set

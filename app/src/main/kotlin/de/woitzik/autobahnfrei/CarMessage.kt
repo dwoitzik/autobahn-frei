@@ -52,6 +52,7 @@ object CarMessage {
     private var fast = false
     private var opened = false // the one banner of this connection was shown
     private var closed = false // the driver closed the tile of this stretch
+    private var stretch: String? = null // changes with the limit, not with the distance
 
     private var shown: Tile? = null
     private var shownAt = 0L
@@ -61,7 +62,9 @@ object CarMessage {
     @Synchronized
     fun free(c: Context, tile: Tile?, fast: Boolean = false) {
         if (demo) return
-        if (tile == null) closed = false
+        val kind = tile?.let { if (it.free) "free" else it.key }
+        if (kind != stretch) closed = false
+        stretch = kind
         free = tile
         this.fast = fast
         draw(c)

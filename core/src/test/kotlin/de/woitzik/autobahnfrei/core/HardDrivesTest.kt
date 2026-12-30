@@ -91,7 +91,7 @@ class HardDrivesTest {
             e.tick(t)
             // On limited road nothing may promise free road for long, once there is a position again.
             val here = truth.firstOrNull { at < it.end }
-            wrong = if (e.tile() != null && here?.kind != Kind.FREE && at - (here?.start ?: 0) > 150 && (here?.end ?: 0) - at > 150 && sinceGood > 0) wrong + 1 else 0
+            wrong = if (e.tile()?.free == true && here?.kind != Kind.FREE && at - (here?.start ?: 0) > 150 && (here?.end ?: 0) - at > 150 && sinceGood > 0) wrong + 1 else 0
             if (wrong == 12) errors += "$name: still \"${e.tile()?.text}\" on ${here?.kind} ${here?.limit} at ${clock()}"
         }
         // The same announcement again within a short time is noise for the driver.

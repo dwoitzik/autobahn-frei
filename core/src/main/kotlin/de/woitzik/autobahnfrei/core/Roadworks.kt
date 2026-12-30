@@ -10,7 +10,11 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** Construction sites from the traffic API of Autobahn GmbH (verkehr.autobahn.de). Times are German local time. */
-class Roadwork(val title: String, val limit: Int, val points: List<Point>, val future: Boolean, val text: List<String>) {
+class Roadwork(
+    val title: String, val limit: Int, val points: List<Point>, val future: Boolean, val text: List<String>,
+    /** All lanes and the hard shoulder are open and no limit is stated: work beside the road, which changes nothing. */
+    val beside: Boolean = false,
+) {
     class Point(val lat: Double, val lon: Double)
 
     /** In doubt a site counts as active, because then nothing is announced as free there. */
@@ -66,8 +70,14 @@ class Roadwork(val title: String, val limit: Int, val points: List<Point>, val f
                 o.optJSONObject("geometry")?.optJSONArray("coordinates")?.let { collect(it, points) }
                 val limit = text.firstNotNullOfOrNull { LIMIT.find(it) }?.groupValues?.get(1)?.toInt() ?: 0
                 if (points.size < 2) null
-                else Roadwork(o.optString("title"), limit, points, o.optString("future") == "true", text)
+                else Roadwork(o.optString("title"), limit, points, o.optString("future") == "true", text, limit == 0 && open(o))
             }
+        }
+
+        private fun open(o: JSONObject): Boolean {
+            val lanes = o.optJSONObject("impact")?.optJSONArray("symbols") ?: return false
+            val all = (0 until lanes.length()).map { lanes.optString(it) }
+            return "CLOSED" !in all && all.lastOrNull() == "BREAKDOWN_LANE"
         }
 
         private fun collect(a: JSONArray, into: MutableList<Point>) {
@@ -76,7 +86,7 @@ class Roadwork(val title: String, val limit: Int, val points: List<Point>, val f
         }
 
         /** Places active sites on the carriageways of [ref]. Without a stated limit the stretch is unknown, never free. */
-        fun overlays(data: RoadData, ref: String, sites: List<Roadwork>, now: LocalDateTime): List<Overlay> = sites.filter { it.active(now) }.flatMap { site ->
+        fun overlays(data: RoadData, ref: String, sites: List<Roadwork>, now: LocalDateTime): List<Overlay> = sites.filter { it.active(now) && !it.beside }.flatMap { site ->
             val spans = HashMap<Chain, IntArray>()
             for ((a, b) in site.points.zipWithNext()) {
                 val length = Geo.distance(a.lat, a.lon, b.lat, b.lon)

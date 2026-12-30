@@ -47,6 +47,7 @@ class DriveService : Service(), LocationListener {
     private var log: Recorder? = null
     private var interval = 0L // between two positions, in ms
     private var searching = false
+    private var listenedAt = SystemClock.elapsedRealtime()
     private var ending = "stopped by the user"
     private var shown = ""
     private var loaded = 0
@@ -112,7 +113,7 @@ class DriveService : Service(), LocationListener {
     private fun begin() {
         show(getString(R.string.waiting_gps))
         log = Recorder.open(this)
-        Navigation.listen(this, true)
+        Navigation.listen(this)
         RoadStore.check(this)
         useStoredData()
         locate(1000)
@@ -184,6 +185,7 @@ class DriveService : Service(), LocationListener {
             // Without a car screen the running notification already shows the distance.
             if (engine?.tile() == null && onScreen()) CarMessage.brief(this, Tile(a.text, a.key))
         }
+        engine?.ready = { sites.known(it.ref) }
         Log.i(TAG, "using road data ${roads.version}")
         log?.note("data", "${roads.version}")
     }
@@ -193,6 +195,10 @@ class DriveService : Service(), LocationListener {
         if (loaded != RoadStore.stored && engine?.chain == null) useStoredData()
         engine?.tick(System.currentTimeMillis())
         val now = SystemClock.elapsedRealtime()
+        if (!Navigation.connected && now - listenedAt > LISTEN_MS) {
+            listenedAt = now
+            Navigation.listen(this)
+        }
         if (now - lastGood > 10_000 + 2 * interval) waiting()
         CarMessage.connected(this, onScreen())
         // Without a position the distance would stay as it was.
@@ -201,6 +207,8 @@ class DriveService : Service(), LocationListener {
         log?.run {
             note("screen", "${CarScreen.connected(this@DriveService)}")
             note("tile", tile?.text)
+            note("listener", if (!Navigation.allowed(this@DriveService)) "off" else if (Navigation.connected) "on" else "missing")
+            note("maps", if (Navigation.title == null) "no route" else "route")
             tick()
         }
         if (CarScreen.connected(this)) {
@@ -312,7 +320,6 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
-        Navigation.listen(this, false)
         handler.removeCallbacksAndMessages(null)
         handler.post {
             // On this thread, so that a position being handled right now cannot ask for more afterwards.
@@ -344,6 +351,7 @@ class DriveService : Service(), LocationListener {
         private const val IDLE_MS = 60 * 60_000L
         private const val FAST = 135 / 3.6f // just for fun: above this the "free" sign turns into a rainbow
         private const val ROUTE_GONE_MS = 30_000L
+        private const val LISTEN_MS = 30_000L
         private const val STANDING_MS = 2 * 60_000L
         private const val SLOW_TICK_MS = 5_000L
         private const val BLIND_MS = 120_000L

@@ -17,6 +17,8 @@ NAMES = ["frei", "Limit", "dynamisch", "unbekannt", "zeitabhängig"]
 MIN_FREE = 3000
 MIN_CHAIN = 3000
 GAP = 3000
+SIGN_REACH = 2000  # metres of free road that one contradicting speed sign can block
+RAMP_ZONE = 700    # metres around an exit where low limits are meant for the ramp
 
 
 def dist(a, b):
@@ -259,14 +261,15 @@ def section(path):
 
 def check(items, signs):
     """Downgrade tags to UNKNOWN when something contradicts "no limit"."""
-    # Rule 1: a mapped speed sign inside a free stretch: blocked until a sign lifts the limit or the tag changes.
+    # Rule 1: a mapped speed sign inside a free stretch: blocked until a sign lifts the limit or the tag changes, but not
+    # for long. One old sign at an exit once hid 18 km of the A 3 that have no limit.
     for pos, limit, lifts in sorted(signs, key=lambda x: x[0]):
         if limit is None:
             continue
         around = {(k, l) for a, b, k, l, *_ in items if a < pos + 150 and b > pos - 150}
         if any(k in (DYNAMIC, TIMED) or (k == LIMIT and l == limit) for k, l in around):
             continue
-        until = min([p for p, _, up in signs if up and p > pos], default=1e12)
+        until = min([p for p, _, up in signs if up and p > pos] + [pos + SIGN_REACH])
         res = []
         blocked = True
         for a, b, k, l, why, wid in items:
@@ -290,7 +293,7 @@ def check(items, signs):
         if r[2] == FREE and p[2] == n[2] == DYNAMIC and r[1] - r[0] < 5000:
             for it in items:
                 if it[0] >= r[0] and it[1] <= r[1]:
-                    it[2:5] = [UNKNOWN, 0, "zwischen zwei dynamischen Abschnitten"]
+                    it[2:5] = [DYNAMIC, 0, "zwischen zwei dynamischen Abschnitten"]
     return items
 
 
@@ -359,6 +362,11 @@ def main():
             ramps.add(a, b, None)
     if o.ref:  # keep only ramps close to the selected motorway
         others = [w for w in others if any(grid.near(p, 60) for p in (w["pts"][0], w["pts"][-1]))]
+    ends = Grid()  # where ramps leave or join
+    for w in others:
+        for p in (w["pts"][0], w["pts"][-1]):
+            ends.cells[int(p[0] * 1000), int(p[1] * 1000)].append((p, 0, None))
+    exits = {id(c): sorted(s for la, lo, s in c["pts"] if ends.near((la, lo), 3)) for c in chains}
     for e in signs.values():
         p = (e["lat"], e["lon"])
         text = e["tags"]["traffic_sign"]
@@ -372,7 +380,10 @@ def main():
         for d, f, (c, a, b) in hits:
             if d < hits[0][0] + 0.5 and id(c) not in done:
                 done.add(id(c))
-                c["signs"].append((a + (b - a) * f, limit, lifts))
+                at = a + (b - a) * f
+                if limit and limit < 80 and any(abs(s - at) < RAMP_ZONE for s in exits[id(c)]):
+                    continue
+                c["signs"].append((at, limit, lifts))
     for c in chains:
         c["runs"] = merge(check(c["items"], c["signs"]))
 
