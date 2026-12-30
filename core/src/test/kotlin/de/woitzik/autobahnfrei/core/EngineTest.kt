@@ -66,6 +66,33 @@ class EngineTest {
         )
     }
 
+    @Test fun constructionSiteLowersALimit() {
+        val base = listOf(Section(0, 1000, Kind.LIMIT, 130), Section(1000, 2000, Kind.LIMIT, 60), Section(2000, 3000, Kind.DYNAMIC, 0), Section(3000, 4000, Kind.UNKNOWN, 0))
+        val cut = Engine.cut(base, Section(500, 3500, Kind.LIMIT, 80))
+        assertEquals(
+            listOf("0 LIMIT 130", "500 LIMIT 80", "1000 LIMIT 60", "2000 DYNAMIC 0", "3000 LIMIT 80", "3500 UNKNOWN 0"),
+            cut.map { "${it.start} ${it.kind} ${it.limit}" },
+        )
+        assertEquals(base, Engine.cut(base, Section(500, 2500, Kind.UNKNOWN, 0)))
+    }
+
+    /** The long lane between two junctions is mapped as a ramp, 11 m beside the carriageway. */
+    @Test fun laneForJoiningIsStillTheAutobahn() {
+        val c = chain(free(20_000))
+        val beside = { m: Double -> c.position(m).let { doubleArrayOf(it[0], it[1] + 11 / (Geo.M_PER_DEG * Geo.lonScale(it[0]))) } }
+        val a = (5000..8000 step 100).map { beside(it.toDouble()) }
+        val lane = Line(DoubleArray(a.size) { a[it][0] }, DoubleArray(a.size) { a[it][1] }, IntArray(a.size))
+        val e = Engine(RoadData(1, listOf(c), listOf(lane))) {}
+        var lost = 0
+        for (i in 0..300) {
+            val m = 1000.0 + i * 33
+            val p = if (m in 5000.0..8000.0) beside(m) else c.position(m)
+            e.update(Fix(Sim.START + i * 1000L, p[0], p[1], 33.0, Geo.course(c.lat.first(), c.lon.first(), c.lat.last(), c.lon.last()), 5.0))
+            if (i > 15 && e.chain == null) lost++
+        }
+        assertEquals(0, lost)
+    }
+
     /** Without this the A 6 was "free for 70 km" for three seconds, until its construction site was known. */
     @Test fun waitsForConstructionSites() {
         val c = chain(free(20_000))

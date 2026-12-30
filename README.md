@@ -16,7 +16,7 @@ Du startest die App, steckst das Handy weg und fährst. Sie läuft mit ausgescha
 - Alle deutschen Autobahnen in beiden Richtungen, Kartendaten offline in der App
 - Ansage am Anfang eines freien Abschnitts ab 3 km und 2 km vor dem Ende
 - Limits mit Uhrzeit, zum Beispiel 130 von 6 bis 20 Uhr: es zählt die Zeit, zu der du dort ankommst
-- Baustellen live von der Autobahn GmbH
+- Baustellen live von der Autobahn GmbH, auch wenn sie ein bestehendes Limit weiter senken
 - Läuft los, sobald du sie öffnest, oder ganz von selbst, wenn sich das Handy per Bluetooth mit deinem Auto verbindet, und endet beim Trennen
 - **Android Auto:** Kachel mit Verkehrszeichen neben Karte und Musik, zählt die Kilometer live herunter. Bei Tempolimit oder dynamischer Anzeige steht dort, wann es wieder frei wird: „120, in 4 km frei“. Nur einmal pro Fahrt gibt es einmal eine Einblendung über der Karte, die verlangt Android Auto
 - Abseits der Autobahn bleibt sie still und unsichtbar, bis auf den Eintrag in den Benachrichtigungen, den Android vorschreibt

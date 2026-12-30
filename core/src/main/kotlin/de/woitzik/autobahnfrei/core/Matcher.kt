@@ -46,10 +46,14 @@ class Matcher(private val data: RoadData) {
         val current = chain
         if (current != null) {
             val hit = hits[current]
-            misses = if (hit == null || hit.distance > OFF_DISTANCE) misses + 1 else 0
+            // With a vague position and no other road around, an offset of 50 m means nothing.
+            val off = if (fix.accuracy > VAGUE && hits.size == 1) RADIUS else OFF_DISTANCE
+            misses = if (hit == null || hit.distance > off) misses + 1 else 0
             if (hit != null) metre = hit.metre
             val rival = history.last().keys.filter { it !== current }.minByOrNull(::mean)
-            val onRival = rival != null && history.size >= WINDOW && mean(rival) < mean(current) - MARGIN
+            val onRival = rival != null && history.size >= WINDOW && mean(rival) < mean(current) - MARGIN &&
+                // The lane for joining and leaving is a road of its own in the data, but the same limit applies there.
+                (rival is Chain || mean(current) > BESIDE)
             if (misses >= MAX_MISSES || onRival || current.length - metre < 5) {
                 chain = null
                 misses = 0
@@ -113,6 +117,8 @@ class Matcher(private val data: RoadData) {
         private const val OFF_DISTANCE = 45.0
         private const val MAX_MISSES = 4
         private const val MARGIN = 8.0
+        private const val BESIDE = 16.0
+        private const val VAGUE = 12.0
         /** Ten seconds within 20 m: a road that is only crossed at a flat angle is left earlier. */
         private const val LOCK_WINDOW = 10
         private const val LOCK_DISTANCE = 20.0

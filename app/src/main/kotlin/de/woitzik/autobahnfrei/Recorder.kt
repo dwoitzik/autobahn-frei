@@ -1,8 +1,11 @@
 package de.woitzik.autobahnfrei
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import de.woitzik.autobahnfrei.core.Announcement
@@ -54,10 +57,16 @@ class Recorder private constructor(private val c: Context, file: File) {
         if (now - sampled >= SAMPLE_MS) {
             sampled = now
             val b = c.getSystemService(BatteryManager::class.java)
+            val state = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            fun extra(name: String) = state?.getIntExtra(name, -1)
+            // The current is negative while the battery empties, also when plugged in. The limits show what the charger offers.
             note(
                 "power",
                 "battery=${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}% charge=${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)}uAh " +
-                    "charging=${b.isCharging} cpu=${Process.getElapsedCpuTime()}ms up=${SystemClock.uptimeMillis()} real=$now",
+                    "charging=${b.isCharging} now=${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)}uA plug=${extra(BatteryManager.EXTRA_PLUGGED)} " +
+                    "status=${extra(BatteryManager.EXTRA_STATUS)} max=${extra("max_charging_current")}uA maxvolt=${extra("max_charging_voltage")}uV " +
+                    "temp=${extra(BatteryManager.EXTRA_TEMPERATURE)} volt=${extra(BatteryManager.EXTRA_VOLTAGE)} " +
+                    "display=${c.getSystemService(PowerManager::class.java).isInteractive} cpu=${Process.getElapsedCpuTime()}ms up=${SystemClock.uptimeMillis()} real=$now",
             )
         }
         if (now - flushed < FLUSH_MS) return
@@ -76,7 +85,7 @@ class Recorder private constructor(private val c: Context, file: File) {
 
     companion object {
         private const val FLUSH_MS = 60_000L
-        private const val SAMPLE_MS = 5 * 60_000L
+        private const val SAMPLE_MS = 60_000L
         private const val MAX_BYTES = 200_000_000L
 
         private fun prefs(c: Context) = c.getSharedPreferences("diagnosis", Context.MODE_PRIVATE)

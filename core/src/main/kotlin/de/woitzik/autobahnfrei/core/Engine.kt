@@ -159,7 +159,7 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         val fix = matcher.last ?: return
         val chain = matcher.chain ?: return
         val age = time - fix.time
-        if (age > STALE_MS) other = null
+        if (age > if (other?.free == true) STALE_MS else 3 * STALE_MS) other = null
         if (promise !== chain || age !in 2_000..MAX_BLIND_MS) return
         evaluate(chain, matcher.metre + fix.speed * age / 1000, time, false)
     }
@@ -209,7 +209,10 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         }
     }
 
-    private fun describe(all: List<Section>, i: Int, at: Double): Tile {
+    private fun describe(all: List<Section>, first: Int, at: Double): Tile {
+        // Scraps of a few metres between two signs would only flicker.
+        var i = first
+        while (i + 1 < all.size && all[i].end - all[i].start < SCRAP && all[i + 1].kind != Kind.FREE) i++
         val now = all[i]
         if (now.kind == Kind.FREE) return Announcement.tile(left, true, next, exit)
         val free = all.drop(i + 1).firstOrNull { it.kind == Kind.FREE && it.end - it.start >= MIN_SHOWN }
@@ -242,6 +245,7 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
     companion object {
         const val MIN_FREE = 3000
         const val WARN = 2000
+        private const val SCRAP = 250
         private const val MIN_SHOWN = 1000
         private const val STALE_MS = 10_000L
         private const val REROUTE_MS = 30_000L
@@ -257,11 +261,17 @@ class Engine(data: RoadData, private val say: (Announcement) -> Unit) {
         private const val FORGET_MS = 5 * 60_000L
         private const val MAX_BLIND_MS = 120_000L
 
-        /** An overlay only replaces road that is or may become free: it can never lift a limit. */
+        /** An overlay only makes it slower: it can never lift a limit. */
         internal fun cut(base: List<Section>, o: Section): List<Section> = base.flatMap { s ->
             val a = maxOf(s.start, o.start)
             val b = minOf(s.end, o.end)
-            if (s.kind != Kind.FREE && s.kind != Kind.TIMED || o.kind == Kind.FREE || a >= b) listOf(s)
+            val applies = when (s.kind) {
+                Kind.FREE, Kind.TIMED -> o.kind != Kind.FREE
+                Kind.LIMIT -> o.kind == Kind.LIMIT && o.limit < s.limit
+                Kind.UNKNOWN -> o.kind == Kind.LIMIT
+                Kind.DYNAMIC -> false
+            }
+            if (!applies || a >= b) listOf(s)
             else listOf(s.copy(end = a), Section(a, b, o.kind, o.limit), s.copy(start = b)).filter { it.end > it.start }
         }
 
